@@ -73,16 +73,6 @@ function PhotoFx() {
         <rect x="-4" y="-17" width="168" height="26" rx="13" fill="#0F172A" fillOpacity=".55"/>
         <text x="80" y="1" textAnchor="middle" fontSize="12.5" fontWeight="700" fill="#FEF9C3" fontFamily="Inter, Arial, sans-serif">☀ Solar power → plant ⚡</text>
       </g>
-      {/* company name on the factory's white fascia, in the building's cladding colour and perspective */}
-      <defs>
-        <linearGradient id="fxClad" x1="0" y1="0" x2="1" y2=".25"><stop offset="0" stopColor="#EDF0F7"/><stop offset=".5" stopColor="#F0F1F5"/><stop offset=".85" stopColor="#ECECF1"/><stop offset="1" stopColor="#DCE1E8"/></linearGradient>
-      </defs>
-      <path d="M 301 452 L 640 536 L 640 552 L 301 486 Z" fill="url(#fxClad)"/>
-      <path d="M 301 486 L 640 552" stroke="#AAB8C5" strokeWidth="1.2" opacity=".7"/>
-      <path d="M 301 452 L 640 536" stroke="#F8FAFC" strokeWidth="1" opacity=".8"/>
-      <g transform="translate(316 458) skewY(13)" style={{ mixBlendMode: 'multiply' }} opacity=".95">
-        <image href="/logo-building.svg" x="0" y="0" width="150" height="30" preserveAspectRatio="xMinYMid meet"/>
-      </g>
       {/* wind turbines on the horizon */}
       {turbine(838, 586, 118, '6s')}{turbine(896, 590, 96, '4.8s')}{turbine(948, 596, 78, '5.6s')}
     </svg>
@@ -185,15 +175,15 @@ export default function Login() {
     <>
       <style>{`
         .lg-wrap { min-height: 100vh; display: flex; position: relative; font-family: Inter, system-ui, sans-serif; background: #3B82F6 url(/login-bg.jpg) center / cover no-repeat; }
-        .lg-wrap::before { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 1;
+        .lg-wrap::before { content: ''; position: absolute; inset: 0; pointer-events: none;
           background: linear-gradient(90deg, rgba(23,64,175,.78) 0%, rgba(29,78,216,.55) 32%, rgba(37,99,235,.18) 52%, rgba(255,255,255,0) 62%, rgba(255,255,255,.18) 100%); }
         .lg-fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
-        .lg-hero { flex: 1 1 58%; position: relative; z-index: 2; display: flex; flex-direction: column; min-height: 100vh; }
+        .lg-hero { flex: 1 1 58%; position: relative; z-index: 1; display: flex; flex-direction: column; min-height: 100vh; }
         .lg-copy { position: relative; z-index: 2; padding: 44px 56px 0; color: #fff; }
         .lg-live { display: flex; gap: 14px; flex-wrap: wrap; padding: 26px 56px 0; position: relative; z-index: 2; }
         .lg-livecard { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 16px; background: rgba(255,255,255,.9); backdrop-filter: blur(10px);
           box-shadow: 0 14px 30px -14px rgba(15,23,42,.45); color: #0F172A; animation: lg-float 5s ease-in-out infinite; }
-        .lg-side { flex: 0 0 42%; position: relative; z-index: 2; display: flex; align-items: center; justify-content: center; padding: 32px 24px; }
+        .lg-side { flex: 0 0 42%; position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; padding: 32px 24px; }
         .lg-col { width: 100%; max-width: 520px; display: flex; flex-direction: column; align-items: center; gap: 18px; }
         .lg-brand { width: 100%; max-width: 440px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 0; background: #fff; border-radius: 20px; overflow: hidden; box-shadow: 0 20px 50px -14px rgba(15,23,42,.22), 0 0 0 1px rgba(226,232,240,.8); animation: lg-up .5s ease both; }
         .lg-logo { width: 100%; box-sizing: border-box; display: flex; justify-content: center; padding: 16px 26px 10px; }
