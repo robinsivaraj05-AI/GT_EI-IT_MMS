@@ -17,12 +17,12 @@ const Fd = (code: string, name: string, section: string, breaker: string, rating
   ({ code, name, section, breaker, ratingA, cable, lengthM, vdPct, connectedKw: kw, loadType, priority, area: '', spare: false, ...extra });
 // LV Panel-1 from the TR-1 LV SLD extract; the other panels are placeholders until their SLDs are added
 const LV1 = {
-  id: 'LV1', name: 'LV Panel-1', transformer: 'TR-1', kva: 2000, substation: 'SS-1', dg: true, dgKva: 1650, volts: 415, pf: 0.9, configured: true,
+  id: 'LV1', name: 'LV Panel-1', transformer: 'TR-1', kva: 2000, substation: 'SS-1', dg: true, dgName: 'DG-1', dgKva: 1650, volts: 415, pf: 0.9, configured: true,
   busbar: '415 V, 3200 A TPN+E, 55 kA, tinned copper 3 nos. 10×80 mm, Form 4',
   sections: [{ id: 'A', name: 'Section-A' }, { id: 'B', name: 'Section-B' }],
   incomers: [
     { id: 'IN1', name: 'Incomer-1 (TR-1)', source: 'Transformer', section: 'A', breaker: '3200 A 4P ACB, 65 kA (UV trip, EF + OL)', ratingA: 3200 },
-    { id: 'IN2', name: 'Incomer-2 (DG 1650 kVA)', source: 'DG', section: 'B', breaker: '3200 A 4P ACB, 65 kA (UV trip, EF + OL)', ratingA: 3200 },
+    { id: 'IN2', name: 'Incomer-2 (DG-1)', source: 'DG', section: 'B', breaker: '3200 A 4P ACB, 65 kA (UV trip, EF + OL)', ratingA: 3200 },
   ],
   couplers: [{ id: 'BC-1', name: 'Bus coupler', between: ['A', 'B'], breaker: '3200 A 4P ACB', ratingA: 3200, normally: 'Closed' }],
   feeders: [
@@ -41,6 +41,35 @@ const LV1 = {
     Fd('RYB-13', 'Power cabinet for cutting line 1', 'B', '400 A TP MCCB 55 kA', 400, '4C×240 + 1C×120 ECC', 125, 2.43, 207.0, 'Glass processing machines', 'Essential'),
   ],
 };
+// LV Panel-2 / MDB-02 from the TR-2 LV SLD
+const LV2 = {
+  id: 'LV2', name: 'LV Panel-2 (MDB-02)', transformer: 'TR-2', kva: 2000, substation: 'SS-1', dg: true, dgName: 'DG-2', dgKva: 1650, volts: 415, pf: 0.9, configured: true,
+  trDetails: 'Transformer-02 2000 kVA, 11000 / 415 V Dyn11, 50 Hz, 4% impedance, Federal make', location: 'LV Room 1', drawingTotalKw: 2084.0,
+  genLoad: { tcl: 1432.0, df: 0.70, md: 1002.4, pf: 0.90, kva: 1591.11 },
+  busbar: '415 V, 3200 A TPN+E, 55 kA, tinned copper 3 nos. 10×80 mm, Form 4',
+  sections: [{ id: 'A', name: 'Section-A' }, { id: 'B', name: 'Section-B' }],
+  incomers: [
+    { id: 'IN1', name: 'Incomer-1 (TR-2)', source: 'Transformer', section: 'A', breaker: '3200 A 4P ACB, 65 kA (UV trip, EF + OL) · 14×1C×630 XLPE/PVC/CU', ratingA: 3200 },
+    { id: 'IN2', name: 'Incomer-2 (DG-2)', source: 'DG', section: 'B', breaker: '3200 A 4P ACB, 65 kA (UV trip, EF + OL) · 14×1C×630 + 3×1C×300 ECC from generator synchronisation panel', ratingA: 3200 },
+  ],
+  couplers: [{ id: 'BC-1', name: 'Bus coupler', between: ['A', 'B'], breaker: '3200 A 4P ACB', ratingA: 3200, normally: 'Closed' }],
+  feeders: [
+    Fd('RYB-01', 'Capacitor bank 875 kVAr (detuned, harmonic filter)', 'A', '2000 A TP ACB 55 kA', 2000, '11×1C×630 + 3×1C×300 ECC', 0, 0, 0, 'Capacitor bank', 'Non-essential', { kvar: 875 }),
+    Fd('RYB-02', 'MCC-5 (Annealing Lehr-1 LHS)', 'A', '1000 A TP ACB 55 kA', 1000, '7×1C×630 + 2×1C×300 ECC', 140, 0.90, 537.0, 'Process / production line', 'Critical'),
+    Fd('RYB-03', 'Power cabinet P2 – furnace equipment (630 A 4P isolator)', 'B', '630 A TP MCCB 55 kA', 630, '2×4C×185 + 2×1C×95 ECC', 210, 3.82, 320.0, 'Furnace / melting', 'Critical'),
+    Fd('RYB-04', 'Power cabinet – cutting line 2 (350 A 4P isolator)', 'B', '350 A TP MCCB 55 kA', 350, '4C×240 + 1C×120 ECC', 155, 3.76, 185.0, 'Glass processing machines', 'Essential'),
+    Fd('RYB-05', 'Tempering oven drive unit & controls (125 A 4P isolator)', 'B', '125 A TP MCCB 55 kA', 125, '4C×95 + 1C×50 ECC', 330, 3.89, 60.0, 'Process / production line', 'Critical'),
+    Fd('RYB-06', 'Batch conveyors for emergency cullet feeding (200 A 4P isolator WP)', 'B', '200 A TP MCCB 55 kA, ELR + shunt trip', 200, '4C×185 + 1C×95 ECC', 280, 3.67, 100.0, 'Process / production line', 'Critical'),
+    Fd('RYB-07', 'Feeder RYB-07 (name to be confirmed)', 'B', '225 A TP MCCB 55 kA', 225, '4C×185 + 1C×95 ECC', 195, 3.24, 0, 'Other'),
+    Fd('RYB-08', 'Feeder RYB-08 (name to be confirmed)', 'B', '225 A TP MCCB 55 kA', 225, '4C×185 + 1C×95 ECC', 195, 3.24, 0, 'Other'),
+    Fd('RYB-09', 'Feeder RYB-09 (name to be confirmed)', 'B', '200 A TP MCCB 55 kA', 200, '4C×95 + 1C×50 ECC', 70, 1.67, 0, 'Other'),
+    Fd('RYB-10', 'Feeder RYB-10 (name to be confirmed)', 'B', '200 A TP MCCB 55 kA', 200, '4C×95 + 1C×50 ECC', 70, 1.67, 0, 'Other'),
+    Fd('RYB-11', 'SMDB-SEF-2 (smoke extract fans)', 'B', '400 A TP MCCB 55 kA', 400, '2×4C×120 + 1C×70 ECC', 125, 1.63, 216.0, 'Fire / life safety', 'Critical'),
+    Fd('RYB-12', 'Belt conveyor – cullet return (500 A 4P isolator WP)', 'B', '500 A TP MCCB 55 kA, ELR + shunt trip', 500, '2×4C×185 + 2×1C×95 ECC', 70, 2.06, 250.0, 'Process / production line', 'Essential'),
+    Fd('RYB-13', 'Annealing lehr LHS (63 A 4P isolator WP)', 'B', '63 A TP MCCB 55 kA, ELR + shunt trip', 63, '4C×25 + 1C×16 ECC', 80, 1.61, 30.0, 'Process / production line', 'Critical'),
+    Fd('RYB-14', 'Annealing lehr RHS (63 A 4P isolator WP)', 'B', '63 A TP MCCB 55 kA, ELR + shunt trip', 63, '4C×25 + 1C×16 ECC', 150, 3.27, 30.0, 'Process / production line', 'Critical'),
+  ],
+};
 const stub = (n: number, tr: string, kva: number, ss: string, dg: boolean, name = `LV Panel-${n}`) => ({
   id: `LV${n}`, name, transformer: tr, kva, substation: ss, dg, dgKva: dg ? 1650 : 0, volts: 415, pf: 0.9, configured: false, busbar: '',
   sections: [{ id: 'A', name: 'Section-A' }],
@@ -48,7 +77,7 @@ const stub = (n: number, tr: string, kva: number, ss: string, dg: boolean, name 
   couplers: [], feeders: [],
 });
 export const DEFAULT_LV = { panels: [
-  LV1, stub(2, 'TR-2', 2000, 'SS-1', true), stub(3, 'TR-3', 2000, 'SS-1', false), stub(7, 'TR-7', 2000, 'SS-1', false),
+  LV1, LV2, stub(3, 'TR-3', 2000, 'SS-1', false), stub(7, 'TR-7', 2000, 'SS-1', false),
   stub(4, 'TR-4', 2000, 'SS-2', false), stub(5, 'TR-5', 2000, 'SS-2', false), stub(6, 'TR-6', 2000, 'SS-2', false), stub(8, 'TR-8', 2000, 'SS-2', false),
   stub(9, 'TR-9', 2000, 'SS-2', false), stub(10, 'TR-10', 2000, 'SS-2', false), stub(11, 'TR-11', 500, 'SS-2', false, 'Station / auxiliary panel'),
 ] };

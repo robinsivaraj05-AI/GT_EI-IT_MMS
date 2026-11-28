@@ -11,7 +11,8 @@ interface Section { id: string; name: string }
 interface Inc { id: string; name: string; source: 'Transformer' | 'DG'; section: string; breaker: string; ratingA: number }
 interface Cpl { id: string; name: string; between: [string, string]; breaker: string; ratingA: number; normally: 'Open' | 'Closed' }
 interface Fdr { code: string; name: string; section: string; breaker: string; ratingA: number; cable: string; lengthM: number; vdPct: number; connectedKw: number; loadType: string; priority: string; area: string; spare: boolean; kvar?: number }
-interface Panel { id: string; name: string; transformer: string; kva: number; substation: string; dg: boolean; dgKva: number; volts: number; pf: number; configured: boolean; busbar: string; sections: Section[]; incomers: Inc[]; couplers: Cpl[]; feeders: Fdr[] }
+interface GenLoad { tcl: number; df: number; md: number; pf: number; kva: number }
+interface Panel { id: string; name: string; transformer: string; kva: number; substation: string; dg: boolean; dgName?: string; dgKva: number; trDetails?: string; location?: string; drawingTotalKw?: number; genLoad?: GenLoad; volts: number; pf: number; configured: boolean; busbar: string; sections: Section[]; incomers: Inc[]; couplers: Cpl[]; feeders: Fdr[] }
 interface Reading { id: string; panel: string; at: string; shift: string; takenBy: string; volts?: number; incomers: Record<string, Val>; feeders: Record<string, Val>; couplers: Record<string, string>; remarks: string; recordedBy: string; recordedById: string }
 
 export const LV_LOAD_TYPES = ['Process / production line', 'Furnace / melting', 'Glass processing machines', 'Air compressors', 'HVAC / chillers', 'Pumps / cooling water', 'Cranes / hoists',
@@ -86,7 +87,7 @@ function LvSld({ p, st, on, closed, shed, inc, fdr, onIncomer, onCoupler, onFeed
                     style={{ width: 172, borderRadius: 10, border: `2px solid ${na ? '#DC2626' : isOn ? (dg ? '#D97706' : '#0EA5E9') : '#CBD5E1'}`, background: na ? '#FEF2F2' : isOn ? (dg ? '#FFFBEB' : '#F0F9FF') : '#F8FAFC', padding: '6px 8px', textAlign: 'left', cursor: onIncomer ? 'pointer' : 'default' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 4 }}><span style={{ fontSize: 12, fontWeight: 800, color: dg ? '#92400E' : '#0C4A6E' }}>{dg ? <Fuel size={11}/> : <Zap size={11}/>} {i.name}</span>
                       <span style={{ fontSize: 9, fontWeight: 800, color: na ? '#DC2626' : isOn ? '#15803D' : '#64748B' }}>{na ? '✕ FAILED' : isOn ? 'ACB ON' : 'ACB OFF'}</span></div>
-                    <div style={{ fontSize: 9, color: '#64748B' }}>{dg ? `DG ${p.dgKva ? p.dgKva + ' kVA' : '(set kVA)'}` : `${p.transformer} ${p.kva} kVA`} · {i.ratingA} A</div>
+                    <div style={{ fontSize: 9, color: '#64748B' }}>{dg ? `${p.dgName || 'DG'} ${p.dgKva ? p.dgKva + ' kVA' : '(set kVA)'}` : `${p.transformer} ${p.kva} kVA`} · {i.ratingA} A</div>
                     <div style={{ fontSize: 15, fontWeight: 800, marginTop: 2 }}>{v.kw !== undefined ? `${n0(v.kw)} kW` : '—'}</div>
                     <div style={{ fontSize: 10, fontWeight: 700, color: v.a !== undefined ? pctC(v.a / (i.ratingA || 1) * 100) : '#64748B' }}>{v.a !== undefined ? `${n0(v.a)} A · ${n0(v.a / (i.ratingA || 1) * 100)}% of ACB` : v.note || ''}</div>
                   </button>); }) : <div style={{ alignSelf: 'flex-end', fontSize: 10, color: '#94A3B8' }}>no incomer on this section</div>}
@@ -160,13 +161,14 @@ export default function LvLoadCard() {
           <span style={{ width: 92, fontSize: 11, fontWeight: 800, color: SS_C[ss][1] }}>Sub Station-{ss.slice(3)}</span>
           {panels.filter(x => x.substation === ss).map(x => { const k = latestKw(x); return <button key={x.id} onClick={() => { setPid(x.id); setSelId(''); }}
             style={{ padding: '5px 10px', borderRadius: 8, cursor: 'pointer', border: `1.5px solid ${x.id === p.id ? SS_C[ss][1] : '#E2E8F0'}`, background: x.id === p.id ? SS_C[ss][0] : '#fff', textAlign: 'left' }}>
-            <div style={{ fontSize: 12, fontWeight: 800, color: '#1E293B' }}>{x.transformer} {x.dg && <span style={{ fontSize: 9, color: '#B45309', fontWeight: 800 }}>+DG</span>}</div>
+            <div style={{ fontSize: 12, fontWeight: 800, color: '#1E293B' }}>{x.transformer} {x.dg && <span style={{ fontSize: 9, color: '#B45309', fontWeight: 800 }}>+{x.dgName || 'DG'}</span>}</div>
             <div style={{ fontSize: 10, color: x.configured ? '#64748B' : '#D97706' }}>{x.configured ? (k !== undefined ? `${n0(k)} kW` : `${x.feeders.length} feeders`) : 'SLD pending'}</div></button>; })}
         </div>)}
       </div>
       <div className="glass-card" style={{ padding: '10px 16px', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <div><div style={{ fontSize: 15, fontWeight: 800 }}>{p.name} — {p.transformer} {p.kva} kVA {p.dg && chip('DG back-up', ['#FEF3C7', '#B45309'])} {chip(p.substation, SS_C[p.substation] || SS_C['SS-1'])}</div>
-          <div style={{ fontSize: 11, color: '#64748B' }}>{p.busbar || 'Busbar details not entered'} · {p.feeders.length} outgoing feeders · connected {n0(p.feeders.reduce((a, f) => a + f.connectedKw, 0))} kW</div></div>
+          <div style={{ fontSize: 11, color: '#64748B' }}>{p.busbar || 'Busbar details not entered'} · {p.feeders.length} outgoing feeders · connected {n0(p.feeders.reduce((a, f) => a + f.connectedKw, 0))} kW{p.drawingTotalKw ? ` (drawing total ${n1(p.drawingTotalKw)} kW)` : ''}{p.location ? ` · ${p.location}` : ''}</div>
+          {(p.trDetails || p.dg) && <div style={{ fontSize: 11, color: '#64748B' }}>{p.trDetails}{p.dg ? `${p.trDetails ? ' · ' : ''}${p.dgName || 'DG'} ${p.dgKva ? p.dgKva + ' kVA' : ''} 415 V` : ''}{p.genLoad ? ` · Generator load: TCL ${n1(p.genLoad.tcl)} kW × DF ${p.genLoad.df} = MD ${n1(p.genLoad.md)} kW, PF ${p.genLoad.pf} → ${n1(p.genLoad.kva)} kVA` : ''}</div>}</div>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 3, background: '#F1F5F9', padding: 3, borderRadius: 8, flexWrap: 'wrap' }}>
           {TABS.filter(([k]) => k !== 'entry' || canEnter).map(([k, t, ic]) => <button key={k} onClick={() => setTab(k)} style={{ padding: '6px 11px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5, background: tab === k ? '#fff' : 'transparent', color: tab === k ? '#1E293B' : '#64748B' }}>{ic}{t}</button>)}
         </div>
@@ -343,6 +345,7 @@ function Study({ p, pr }: { p: Panel; pr: Reading[] }) {
         {kpi('No supply', `${n0(st.lost)} kW`, st.lost ? 'section dead' : 'all sections on', st.lost ? '#DC2626' : '#15803D')}
         {kpi('Shed', `${n0(st.shed)} kW`, shed.size ? `${shed.size} feeder(s)` : 'none', shed.size ? '#C2410C' : '#64748B')}
       </div>
+      {p.genLoad && dgIn.length > 0 && <div className="glass-card" style={{ padding: '8px 16px', fontSize: 12, color: '#334155' }}><b>Generator load schedule (drawing):</b> TCL {n1(p.genLoad.tcl)} kW × DF {p.genLoad.df} = max demand <b>{n1(p.genLoad.md)} kW</b> → {n1(p.genLoad.md / p.genLoad.pf)} kVA at PF {p.genLoad.pf} = <b style={{ color: pctC(p.genLoad.md / p.genLoad.pf / (dgKva || 1) * 100) }}>{n0(p.genLoad.md / p.genLoad.pf / (dgKva || 1) * 100)}% of {p.dgName || 'DG'} {dgKva} kVA</b>{` · TCL as kVA ${n1(p.genLoad.kva)} kVA (${n0(p.genLoad.kva / (dgKva || 1) * 100)}%)`}</div>}
       {st.parallel && <div className="glass-card" style={{ padding: '10px 16px', background: '#FAF5FF', border: '1px solid #D8B4FE', color: '#7E22CE', fontWeight: 700, fontSize: 13 }}><AlertTriangle size={14} style={{ verticalAlign: -2 }}/> Interlock: two sources would run in parallel — not permitted.</div>}
       <div className="glass-card" style={{ padding: 14 }}>
         <div style={{ fontSize: 11, color: '#64748B', marginBottom: 8 }}>Click a source to mark it failed / available, the bus coupler to open / close it, a feeder to shed / restore it. Green bus = on transformer, amber = on DG, red = no supply.</div>
@@ -387,11 +390,14 @@ function Layout({ p, isManager, saving, onSave, onReset }: { p: Panel; isManager
           <label>Transformer kVA{T(d.kva, v => up('kva', Number(v) || 0), 'number')}</label>
           <label>Substation{S(d.substation, [['SS-1', 'Sub Station-1'], ['SS-2', 'Sub Station-2']], v => up('substation', v))}</label>
           <label>DG back-up{S(d.dg ? 'y' : 'n', [['y', 'Yes'], ['n', 'No']], v => up('dg', v === 'y'))}</label>
+          {d.dg && <label>DG name{T(d.dgName || '', v => up('dgName', v))}</label>}
           {d.dg && <label>DG kVA{T(d.dgKva || '', v => up('dgKva', Number(v) || 0), 'number')}</label>}
+          <label>Location{T(d.location || '', v => up('location', v))}</label>
           <label>Voltage (V){T(d.volts, v => up('volts', Number(v) || 415), 'number')}</label>
           <label>Typical PF{T(d.pf, v => up('pf', Number(v) || 0.9), 'number')}</label>
         </div>
         <label style={{ fontSize: 12 }}>Busbar{T(d.busbar, v => up('busbar', v))}</label>
+        <label style={{ fontSize: 12 }}>Transformer details{T(d.trDetails || '', v => up('trDetails', v))}</label>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: 14 }}>
         <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
