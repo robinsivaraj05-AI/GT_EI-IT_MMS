@@ -17,12 +17,12 @@ const Fd = (code: string, name: string, section: string, breaker: string, rating
   ({ code, name, section, breaker, ratingA, cable, lengthM, vdPct, connectedKw: kw, loadType, priority, area: '', spare: false, ...extra });
 // LV Panel-1 from the TR-1 LV SLD extract; the other panels are placeholders until their SLDs are added
 const LV1 = {
-  id: 'LV1', name: 'LV Panel-1', transformer: 'TR-1', kva: 2000, substation: 'SS-1', dg: true, dgKva: 0, volts: 415, pf: 0.9, configured: true,
+  id: 'LV1', name: 'LV Panel-1', transformer: 'TR-1', kva: 2000, substation: 'SS-1', dg: true, dgKva: 1650, volts: 415, pf: 0.9, configured: true,
   busbar: '415 V, 3200 A TPN+E, 55 kA, tinned copper 3 nos. 10×80 mm, Form 4',
   sections: [{ id: 'A', name: 'Section-A' }, { id: 'B', name: 'Section-B' }],
   incomers: [
     { id: 'IN1', name: 'Incomer-1 (TR-1)', source: 'Transformer', section: 'A', breaker: '3200 A 4P ACB, 65 kA (UV trip, EF + OL)', ratingA: 3200 },
-    { id: 'IN2', name: 'Incomer-2 (DG)', source: 'DG', section: 'B', breaker: '3200 A 4P ACB, 65 kA (UV trip, EF + OL)', ratingA: 3200 },
+    { id: 'IN2', name: 'Incomer-2 (DG 1650 kVA)', source: 'DG', section: 'B', breaker: '3200 A 4P ACB, 65 kA (UV trip, EF + OL)', ratingA: 3200 },
   ],
   couplers: [{ id: 'BC-1', name: 'Bus coupler', between: ['A', 'B'], breaker: '3200 A 4P ACB', ratingA: 3200, normally: 'Closed' }],
   feeders: [
@@ -42,9 +42,9 @@ const LV1 = {
   ],
 };
 const stub = (n: number, tr: string, kva: number, ss: string, dg: boolean, name = `LV Panel-${n}`) => ({
-  id: `LV${n}`, name, transformer: tr, kva, substation: ss, dg, dgKva: 0, volts: 415, pf: 0.9, configured: false, busbar: '',
+  id: `LV${n}`, name, transformer: tr, kva, substation: ss, dg, dgKva: dg ? 1650 : 0, volts: 415, pf: 0.9, configured: false, busbar: '',
   sections: [{ id: 'A', name: 'Section-A' }],
-  incomers: [{ id: 'IN1', name: `Incomer-1 (${tr})`, source: 'Transformer', section: 'A', breaker: '', ratingA: Math.round(kva * 1000 / (Math.sqrt(3) * 415)) }, ...(dg ? [{ id: 'IN2', name: 'Incomer-2 (DG)', source: 'DG', section: 'A', breaker: '', ratingA: Math.round(kva * 1000 / (Math.sqrt(3) * 415)) }] : [])],
+  incomers: [{ id: 'IN1', name: `Incomer-1 (${tr})`, source: 'Transformer', section: 'A', breaker: '', ratingA: Math.round(kva * 1000 / (Math.sqrt(3) * 415)) }, ...(dg ? [{ id: 'IN2', name: 'Incomer-2 (DG 1650 kVA)', source: 'DG', section: 'A', breaker: '', ratingA: Math.round(kva * 1000 / (Math.sqrt(3) * 415)) }] : [])],
   couplers: [], feeders: [],
 });
 export const DEFAULT_LV = { panels: [
