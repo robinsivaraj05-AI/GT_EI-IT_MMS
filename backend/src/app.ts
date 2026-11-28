@@ -33,6 +33,7 @@ import ppeRoutes from './routes/ppe';
 import userRoutes from './routes/users';
 import taskRoutes from './routes/tasks';
 import hvRoutes from './routes/hv';
+import lvRoutes from './routes/lv';
 import isoRoutes from './routes/iso';
 import followupJobRoutes from './routes/followupJobs';
 import reminderRoutes from './routes/reminders';
@@ -78,6 +79,7 @@ app.use('/api/tool-damage',damageRouter);    // Tool custody: damage / replaceme
 app.use('/api/tool-clearance',clearanceRouter); // Tool custody: resignation / transfer handover
 app.use('/api/tool-self-audits',selfAuditRouter); // Tool custody: employee self-audit
 app.use('/api/hv',hvRoutes);                  // Energy: 11 kV HV load card
+app.use('/api/lv',lvRoutes);                  // Energy: 415 V LV panel load cards
 app.use('/api/tasks',taskRoutes);              // Task list: routine + manual tasks (Manager / Engineer)
 app.use('/api/users',userRoutes);              // Login management (Manager / Deputy)
 app.use('/api/ppe',ppeRoutes);                // Safety: PPE master list, monthly / project PPE requests

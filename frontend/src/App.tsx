@@ -19,6 +19,7 @@ import WorkOrders from './pages/WorkOrders';
 import Projects from './pages/Projects';
 import EnergyManagement from './pages/EnergyManagement';
 import HvLoadCard from './pages/HvLoadCard';
+import LvLoadCard from './pages/LvLoadCard';
 import Calibration from './pages/Calibration';
 import Safety from './pages/Safety';
 import PpeRequests from './pages/PpeRequests';
@@ -109,6 +110,7 @@ export default function App() {
             {/* Energy */}
             <Route path="/energy" element={<EnergyManagement />} />
             <Route path="/energy/hv-load" element={<HvLoadCard />} />
+            <Route path="/energy/lv-load" element={<LvLoadCard />} />
             <Route path="/utility" element={<Placeholder title="Utility Monitoring" description="Real-time monitoring of electricity, diesel, water, compressed air, cooling water, chilled water, boiler, and steam consumption." />} />
             {/* Projects */}
             <Route path="/projects" element={<Projects />} />

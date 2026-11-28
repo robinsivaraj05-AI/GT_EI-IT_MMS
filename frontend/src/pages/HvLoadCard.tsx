@@ -10,28 +10,28 @@ import { useAuth } from '../context/AuthContext';
 interface Bus { id: string; name: string; ratingA: number; faultKa: number }
 interface Incomer { id: string; code: string; name: string; bus: string; rmu: string; cable: string; ctRatio: string; capacityA: number; tclKw: number; mdlKw: number }
 interface Coupler { id: string; name: string; between: [string, string]; ctRatio: string; normally: string }
-interface Feeder { code: string; name: string; bus: string; transformer: string; kva: number; ratio: string; lvPanel: string; tclKw: number; df: number; mdlKw: number; loadType: string; priority: string; area: string; spare: boolean; ctRatio: string }
+interface Feeder { code: string; name: string; bus: string; transformer: string; kva: number; ratio: string; lvPanel: string; tclKw: number; df: number; mdlKw: number; loadType: string; priority: string; area: string; spare: boolean; ctRatio: string; substation?: string; dg?: boolean }
 interface Cfg { voltageKv: number; pf: number; drawing: string; totalTclKw: number; totalMdlKw: number; buses: Bus[]; incomers: Incomer[]; couplers: Coupler[]; feeders: Feeder[]; updatedBy?: string; updatedAt?: string }
-interface Val { a?: number; kw?: number; pf?: number; kwh?: number }
+export interface Val { a?: number; kw?: number; pf?: number; kwh?: number }
 interface Reading { id: string; at: string; shift: string; takenBy: string; busKv: Record<string, number>; incomers: Record<string, Val>; feeders: Record<string, Val>; couplers: Record<string, string>; remarks: string; recordedBy: string; recordedById: string }
 
 export const LOAD_TYPES = ['Mixed LV distribution', 'Process / production line', 'Furnace / melting', 'Glass processing machines', 'HVAC / chillers', 'Air compressors', 'Pumps / cooling water',
   'Lighting & small power', 'Utilities (mixed)', 'Office / admin building', 'Warehouse / stores', 'Auxiliary / station supply', 'HV motor (direct)', 'Capacitor bank', 'Spare', 'Other'];
-const PRIORITIES = ['Critical', 'Essential', 'Non-essential'];
-const PRI_C: Record<string, [string, string]> = { Critical: ['#FEE2E2', '#B91C1C'], Essential: ['#DBEAFE', '#1D4ED8'], 'Non-essential': ['#F1F5F9', '#475569'] };
-const SQ3 = Math.sqrt(3);
-const n0 = (x: number) => Math.round(x).toLocaleString('en-IN');
-const n1 = (x: number) => (Math.round(x * 10) / 10).toLocaleString('en-IN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const fmtDT = (s?: string) => s ? new Date(s).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
-const localNow = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
-const pctC = (p: number) => p > 100 ? '#DC2626' : p > 85 ? '#D97706' : '#15803D';
-const chip = (t: string, [bg, c]: [string, string]) => <span style={{ fontSize: 10, fontWeight: 700, padding: '1px 7px', borderRadius: 10, background: bg, color: c, whiteSpace: 'nowrap' }}>{t}</span>;
-const btn = (bg: string, bd: string, c: string): React.CSSProperties => ({ padding: '4px 9px', borderRadius: 6, border: `1px solid ${bd}`, background: bg, color: c, cursor: 'pointer', fontSize: 11, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 });
-const inp: React.CSSProperties = { padding: '5px 7px', border: '1px solid #CBD5E1', borderRadius: 6, fontSize: 12, width: '100%', boxSizing: 'border-box', background: '#fff' };
+export const PRIORITIES = ['Critical', 'Essential', 'Non-essential'];
+export const PRI_C: Record<string, [string, string]> = { Critical: ['#FEE2E2', '#B91C1C'], Essential: ['#DBEAFE', '#1D4ED8'], 'Non-essential': ['#F1F5F9', '#475569'] };
+export const SQ3 = Math.sqrt(3);
+export const n0 = (x: number) => Math.round(x).toLocaleString('en-IN');
+export const n1 = (x: number) => (Math.round(x * 10) / 10).toLocaleString('en-IN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+export const fmtDT = (s?: string) => s ? new Date(s).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+export const localNow = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+export const pctC = (p: number) => p > 100 ? '#DC2626' : p > 85 ? '#D97706' : '#15803D';
+export const chip = (t: string, [bg, c]: [string, string]) => <span style={{ fontSize: 10, fontWeight: 700, padding: '1px 7px', borderRadius: 10, background: bg, color: c, whiteSpace: 'nowrap' }}>{t}</span>;
+export const btn = (bg: string, bd: string, c: string): React.CSSProperties => ({ padding: '4px 9px', borderRadius: 6, border: `1px solid ${bd}`, background: bg, color: c, cursor: 'pointer', fontSize: 11, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 });
+export const inp: React.CSSProperties = { padding: '5px 7px', border: '1px solid #CBD5E1', borderRadius: 6, fontSize: 12, width: '100%', boxSizing: 'border-box', background: '#fff' };
 
 /** kW of a reading point: entered kW, else √3·kV·A·PF */
-const kwOf = (v: Val | undefined, kv: number, pf: number): number | undefined => v?.kw !== undefined ? v.kw : v?.a !== undefined ? SQ3 * kv * v.a * (v.pf ?? pf) : undefined;
-const ampOf = (kw: number, kv: number, pf: number) => kw / (SQ3 * kv * pf);
+export const kwOf = (v: Val | undefined, kv: number, pf: number): number | undefined => v?.kw !== undefined ? v.kw : v?.a !== undefined ? SQ3 * kv * v.a * (v.pf ?? pf) : undefined;
+export const ampOf = (kw: number, kv: number, pf: number) => kw / (SQ3 * kv * pf);
 
 // ── Bus-transfer study ───────────────────────────────────────────────
 interface Group { buses: string[]; healthy: Incomer[]; loadKw: number; shedKw: number; status: 'ok' | 'dead' | 'parallel'; fedBy?: Incomer; amps: number; pct: number }
@@ -130,7 +130,7 @@ function Sld({ cfg, st, failed, closed, shed, inc, fdr, onIncomer, onCoupler, on
                     <button onClick={() => onFeeder?.(f)} disabled={!onFeeder} title={onFeeder ? (shed?.has(f.code) ? 'Click to restore this feeder' : 'Click to shed (trip) this feeder') : ''}
                       style={{ width: '100%', minWidth: 0, borderRadius: 8, border: `1.5px solid ${f.spare ? '#CBD5E1' : off ? '#FCA5A5' : '#CBD5E1'}`, background: shed?.has(f.code) ? '#FEF2F2' : f.spare ? '#F8FAFC' : '#fff', padding: '5px 5px', cursor: onFeeder ? 'pointer' : 'default', textAlign: 'center', opacity: f.spare ? 0.7 : 1 }}>
                       <div style={{ fontSize: 11, fontWeight: 800, color: '#1E293B' }}>{f.code}</div>
-                      <div style={{ fontSize: 9, color: '#64748B', lineHeight: 1.2 }}>{f.spare ? 'Spare' : `${f.transformer} · ${f.kva} kVA`}</div>
+                      <div style={{ fontSize: 9, color: '#64748B', lineHeight: 1.2 }}>{f.spare ? 'Spare' : `${f.transformer} · ${f.kva} kVA${f.substation ? ` · ${f.substation}` : ''}${f.dg ? ' · DG' : ''}`}</div>
                       <div style={{ fontSize: 9, color: '#0369A1', lineHeight: 1.2, minHeight: 22, overflow: 'hidden' }}>{f.loadType}</div>
                       <div style={{ fontSize: 13, fontWeight: 800, color: shed?.has(f.code) ? '#DC2626' : off ? '#94A3B8' : '#0F172A', textDecoration: shed?.has(f.code) ? 'line-through' : 'none' }}>{v.kw !== undefined ? n0(v.kw) : '—'}<span style={{ fontSize: 9, fontWeight: 600 }}> kW</span></div>
                       <div style={{ fontSize: 9, color: '#64748B' }}>{v.a !== undefined ? `${n1(v.a)} A` : v.extra || ' '}{v.design ? ' (design)' : ''}</div>
@@ -431,7 +431,7 @@ function FeedersView({ cfg, isManager, saving, onSave, onReset }: { cfg: Cfg; is
             <button className="btn-primary" disabled={!dirty || saving} onClick={() => onSave(d)} style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}><Save size={13}/>{saving ? 'Saving…' : 'Save changes'}</button></div>}
         </div>
         <table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: 1250 }}>
-          <thead><tr><th style={{ width: 70 }}>Panel</th><th>Feeder name</th><th style={{ width: 90 }}>Bus</th><th style={{ width: 200 }}>Load type</th><th style={{ width: 120 }}>Priority</th><th>Area / served load</th><th style={{ width: 80 }}>Transformer</th><th style={{ width: 75 }}>kVA</th><th>LV panel</th><th style={{ width: 90 }}>TCL kW</th><th style={{ width: 90 }}>MDL kW</th>{isManager && <th/>}</tr></thead>
+          <thead><tr><th style={{ width: 70 }}>Panel</th><th>Feeder name</th><th style={{ width: 90 }}>Bus</th><th style={{ width: 200 }}>Load type</th><th style={{ width: 120 }}>Priority</th><th>Area / served load</th><th style={{ width: 80 }}>Transformer</th><th style={{ width: 75 }}>kVA</th><th>LV panel</th><th style={{ width: 80 }}>Substation</th><th style={{ width: 90 }}>TCL kW</th><th style={{ width: 90 }}>MDL kW</th>{isManager && <th/>}</tr></thead>
           <tbody>{d.feeders.map((f, i) => <tr key={i} style={{ opacity: f.spare ? 0.7 : 1 }}>
             <td>{cell(f.code, v => setF(i, 'code', v.toUpperCase()), 'text', 60)}</td>
             <td>{cell(f.name, v => setF(i, 'name', v))}</td>
@@ -442,11 +442,12 @@ function FeedersView({ cfg, isManager, saving, onSave, onReset }: { cfg: Cfg; is
             <td>{cell(f.transformer, v => setF(i, 'transformer', v))}</td>
             <td>{cell(f.kva, v => setF(i, 'kva', Number(v) || 0), 'number')}</td>
             <td>{cell(f.lvPanel, v => setF(i, 'lvPanel', v))}</td>
+            <td>{ro ? `${f.substation || ''}${f.dg ? ' · DG' : ''}` : <select value={f.substation || ''} onChange={e => setF(i, 'substation', e.target.value)} style={inp}><option value="">—</option><option>SS-1</option><option>SS-2</option></select>}</td>
             <td style={{ textAlign: 'right' }}>{cell(f.tclKw, v => setF(i, 'tclKw', Number(v) || 0), 'number')}</td>
             <td style={{ textAlign: 'right' }}>{cell(f.mdlKw, v => setF(i, 'mdlKw', Number(v) || 0), 'number')}</td>
             {isManager && <td><button title="Remove feeder" style={btn('#fff', '#FECACA', '#DC2626')} onClick={() => confirm(`Remove ${f.code || 'this feeder'} from the layout? (old readings stay)`) && setD(x => ({ ...x, feeders: x.feeders.filter((_, j) => j !== i) }))}><Trash2 size={11}/></button></td>}
           </tr>)}
-            <tr style={{ fontWeight: 800, background: '#F8FAFC' }}><td colSpan={9} style={{ textAlign: 'right' }}>Total</td><td style={{ textAlign: 'right' }}>{n0(d.feeders.reduce((s, f) => s + f.tclKw, 0))}</td><td style={{ textAlign: 'right' }}>{n0(d.feeders.reduce((s, f) => s + f.mdlKw, 0))}</td>{isManager && <td/>}</tr>
+            <tr style={{ fontWeight: 800, background: '#F8FAFC' }}><td colSpan={10} style={{ textAlign: 'right' }}>Total</td><td style={{ textAlign: 'right' }}>{n0(d.feeders.reduce((s, f) => s + f.tclKw, 0))}</td><td style={{ textAlign: 'right' }}>{n0(d.feeders.reduce((s, f) => s + f.mdlKw, 0))}</td>{isManager && <td/>}</tr>
           </tbody>
         </table>
       </div>

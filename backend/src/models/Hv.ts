@@ -20,3 +20,18 @@ export const HvReading: mongoose.Model<any> = mongoose.model<any>('HvReading', n
   recordedBy:   { type: String, default: '' },
   recordedById: { type: String, default: '' },
 }, { timestamps: true }));
+
+// LV (415 V) load card readings — one reading round for one LV panel
+export const LvReading: mongoose.Model<any> = mongoose.model<any>('LvReading', new Schema({
+  panel:     { type: String, required: true, index: true },     // 'LV1'
+  at:        { type: Date, required: true },
+  shift:     { type: String, default: '' },
+  takenBy:   { type: String, default: '' },
+  volts:     { type: Number },                                   // bus voltage (V)
+  incomers:  { type: Schema.Types.Mixed, default: {} },
+  feeders:   { type: Schema.Types.Mixed, default: {} },
+  couplers:  { type: Schema.Types.Mixed, default: {} },
+  remarks:   { type: String, default: '' },
+  recordedBy:   { type: String, default: '' },
+  recordedById: { type: String, default: '' },
+}, { timestamps: true }));

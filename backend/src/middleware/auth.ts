@@ -92,6 +92,7 @@ const ENGINEER_WRITE_PREFIXES = [
   '/ppe/individual',       // Safety PPE: raise own additional PPE request (approval / hand-over manager-only in the route)
   '/tasks',                // Task list: engineer tasks (manager tasks / routines are checked in the route)
   '/hv/readings',          // HV load card: enter readings (layout is manager-only in the route)
+  '/lv/readings',          // LV load card: enter readings (layout is manager-only in the route)
   '/spare-parts',          // Spare inventory: add / edit (delete is manager-only in the route)
   '/spare-issues',         // Spare issue slips / consumption, returns
 ];

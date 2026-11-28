@@ -15,7 +15,7 @@ async function who(req: Request): Promise<string> {
 
 // Default layout from drawing GT-MV SLD-E-2024-DWG-001 (11 kV switching station, as built)
 const F = (code: string, name: string, bus: string, tr: string, kva: number, lv: string, tcl: number, mdl: number, loadType = 'Mixed LV distribution', priority = 'Essential', spare = false) =>
-  ({ code, name, bus, transformer: tr, kva, ratio: tr ? '11 / 0.433 kV' : '', lvPanel: lv, tclKw: tcl, df: tcl ? 0.7 : 0, mdlKw: mdl, loadType, priority, area: '', spare, ctRatio: '600-300/1A' });
+  ({ code, name, bus, transformer: tr, kva, ratio: tr ? '11 / 0.433 kV' : '', lvPanel: lv, tclKw: tcl, df: tcl ? 0.7 : 0, mdlKw: mdl, loadType, priority, area: '', spare, ctRatio: '600-300/1A', substation: ({ 'TR-1': 'SS-1', 'TR-2': 'SS-1', 'TR-3': 'SS-1', 'TR-7': 'SS-1' } as any)[tr] || (tr ? 'SS-2' : ''), dg: tr === 'TR-1' || tr === 'TR-2' });
 export const DEFAULT_HV = {
   voltageKv: 11, pf: 0.95, drawing: 'GT-MV SLD-E-2024-DWG-001 (As built)',
   totalTclKw: 19251.30, totalMdlKw: 13475.91,

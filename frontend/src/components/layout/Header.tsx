@@ -26,6 +26,7 @@ const BREADCRUMB_MAP: Record<string, string> = {
   '/spare-consumption':    'Spare Consumption',
   '/energy':               'Energy Management',
   '/energy/hv-load':       'HV Load Card',
+  '/energy/lv-load':       'LV Load Card',
   '/utility':              'Utility Monitoring',
   '/projects':             'Project Management',
   '/safety':               'Safety Module',
