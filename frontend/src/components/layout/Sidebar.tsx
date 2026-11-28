@@ -59,7 +59,6 @@ const navItems: NavItem[] = [
     label: 'Energy',       icon: <Zap size={16} />,
     children: [
       { label: 'Energy Dashboard',  path: '/energy',  icon: <Gauge size={14} /> },
-      { label: 'HV Load Card',      path: '/energy/hv-load', icon: <Zap size={14} /> },
       { label: 'Utility Monitoring',path: '/utility', icon: <Activity size={14} /> },
     ],
   },
