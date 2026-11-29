@@ -12,7 +12,7 @@ import ComponentEditor, { compSummary } from '../components/energy/ComponentEdit
 // Readings per incomer / feeder, bus totals, incomer-failure → bus-coupler transfer study, feeder load types.
 
 interface Bus { id: string; name: string; ratingA: number; faultKa: number }
-interface Incomer { id: string; code: string; name: string; bus: string; rmu: string; cable: string; ctRatio: string; capacityA: number; tclKw: number; mdlKw: number; components?: Comp[] }
+interface Incomer { id: string; code: string; name: string; bus: string; rmu: string; cable: string; ctRatio: string; capacityA: number; tclKw: number; mdlKw: number; components?: Comp[]; source?: string }
 interface Coupler { id: string; name: string; between: [string, string]; ctRatio: string; normally: string; components?: Comp[] }
 interface Feeder { code: string; name: string; bus: string; transformer: string; kva: number; ratio: string; lvPanel: string; tclKw: number; df: number; mdlKw: number; loadType: string; priority: string; area: string; spare: boolean; ctRatio: string; substation?: string; dg?: boolean; components?: Comp[] }
 interface Cfg { voltageKv: number; pf: number; drawing: string; totalTclKw: number; totalMdlKw: number; buses: Bus[]; incomers: Incomer[]; couplers: Coupler[]; feeders: Feeder[]; updatedBy?: string; updatedAt?: string }
@@ -89,8 +89,18 @@ interface SldProps {
   cfg: Cfg; st?: Study; failed?: Set<string>; closed: Set<string>; shed?: Set<string>;
   inc: (i: Incomer) => { kw?: number; a?: number; extra?: string }; fdr: (f: Feeder) => { kw?: number; a?: number; extra?: string; design?: boolean; prio?: { p: Prio; kw: number; on: boolean }[] };
   onIncomer?: (i: Incomer) => void; onCoupler?: (c: Coupler) => void; onFeeder?: (f: Feeder) => void; onPrio?: (f: Feeder, p: Prio) => void;
+  onSource?: (i: Incomer, v: string) => void;      // edit "incoming from" (Manager / Deputy)
 }
-function Sld({ cfg, st, failed, closed, shed, inc, fdr, onIncomer, onCoupler, onFeeder, onPrio }: SldProps) {
+/** "Incoming from" label above an incomer: editable text (saved when leaving the box) or read-only */
+function SourceField({ i, onSave }: { i: Incomer; onSave?: (i: Incomer, v: string) => void }) {
+  const [v, setV] = useState(i.source || '');
+  useEffect(() => setV(i.source || ''), [i.source]);
+  if (!onSave) return <div title={i.source || ''} style={{ width: 168, height: 20, fontSize: 10, color: i.source ? '#0C4A6E' : '#CBD5E1', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textAlign: 'center', lineHeight: '20px' }}>{i.source ? `⇣ from ${i.source}` : 'incoming source not entered'}</div>;
+  return <input value={v} onChange={e => setV(e.target.value)} onBlur={() => v.trim() !== (i.source || '') && onSave(i, v.trim())} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+    placeholder="Incoming from… (e.g. EWE S/S, feeder)" title={v ? `Incoming from: ${v}` : 'Where this incomer comes from — type and press Enter'}
+    style={{ width: 168, height: 20, boxSizing: 'border-box', fontSize: 10, fontWeight: 700, color: '#0C4A6E', textAlign: 'center', border: '1px dashed #7DD3FC', borderRadius: 6, background: '#F0F9FF', padding: '0 6px' }}/>;
+}
+function Sld({ cfg, st, failed, closed, shed, inc, fdr, onIncomer, onCoupler, onFeeder, onPrio, onSource }: SldProps) {
   const cols = cfg.buses.flatMap((b, i) => i ? ['74px', `${Math.max(2, cfg.feeders.filter(f => f.bus === b.id).length)}fr`] : [`${Math.max(2, cfg.feeders.filter(f => f.bus === b.id).length)}fr`]).join(' ');
   const busColor = (b: string) => { const g = st?.busGroup[b]; return !st ? '#2563EB' : g?.status === 'dead' ? '#DC2626' : g?.status === 'parallel' ? '#9333EA' : '#16A34A'; };
   return (
@@ -101,7 +111,7 @@ function Sld({ cfg, st, failed, closed, shed, inc, fdr, onIncomer, onCoupler, on
           const cpl = bi ? cfg.couplers.find(c => c.between.includes(cfg.buses[bi - 1].id) && c.between.includes(b.id)) : undefined;
           return [
             bi > 0 && <div key={'c' + b.id} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-              <div style={{ height: 118 }}/>
+              <div style={{ height: 142 }}/>
               {cpl ? <button onClick={() => onCoupler?.(cpl)} disabled={!onCoupler} title={onCoupler ? 'Click to open / close' : ''}
                 style={{ marginTop: -14, width: 66, padding: '4px 2px', borderRadius: 8, border: `2px solid ${closed.has(cpl.id) ? '#16A34A' : '#94A3B8'}`, background: closed.has(cpl.id) ? '#DCFCE7' : '#fff', cursor: onCoupler ? 'pointer' : 'default', zIndex: 1 }}>
                 <div style={{ fontSize: 11, fontWeight: 800, color: '#1E293B' }}>{cpl.id}</div>
@@ -111,15 +121,16 @@ function Sld({ cfg, st, failed, closed, shed, inc, fdr, onIncomer, onCoupler, on
               </button> : <div/>}
             </div>,
             <div key={b.id} style={{ display: 'flex', flexDirection: 'column' }}>
-              <div style={{ display: 'flex', justifyContent: 'center', gap: 8, height: 104 }}>
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 8, height: 128 }}>
                 {incs.map(i => { const v = inc(i), down = failed?.has(i.id), pc = v.a !== undefined ? v.a / (i.capacityA || 1) * 100 : undefined; return (
-                  <button key={i.id} onClick={() => onIncomer?.(i)} disabled={!onIncomer} title={onIncomer ? 'Click to mark failed / restore' : ''}
+                  <div key={i.id} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}><SourceField i={i} onSave={onSource}/>
+                  <button onClick={() => onIncomer?.(i)} disabled={!onIncomer} title={onIncomer ? 'Click to mark failed / restore' : ''}
                     style={{ width: 168, borderRadius: 10, border: `2px solid ${down ? '#DC2626' : '#0EA5E9'}`, background: down ? '#FEF2F2' : '#F0F9FF', padding: '6px 8px', textAlign: 'left', cursor: onIncomer ? 'pointer' : 'default' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><span style={{ fontSize: 12, fontWeight: 800, color: '#0C4A6E' }}>{i.code} · {i.name}</span>{down ? <span style={{ fontSize: 9, fontWeight: 800, color: '#DC2626' }}>✕ FAILED</span> : <Power size={12} color="#16A34A"/>}</div>
                     <div style={{ fontSize: 9, color: '#64748B' }}>{i.rmu} · CT {i.ctRatio}</div>
                     <div style={{ fontSize: 15, fontWeight: 800, color: down ? '#DC2626' : '#0F172A', marginTop: 2 }}>{down ? '0 kW' : v.kw !== undefined ? `${n0(v.kw)} kW` : '—'}</div>
                     <div style={{ fontSize: 10, color: pc !== undefined ? pctC(pc) : '#64748B', fontWeight: 700 }}>{!down && v.a !== undefined ? `${n1(v.a)} A · ${n0(pc!)}% of ${i.capacityA} A` : v.extra || ''}</div>
-                  </button>); })}
+                  </button></div>); })}
               </div>
               <div style={{ width: 2, height: 14, background: '#334155', margin: '0 auto' }}/>
               <div style={{ height: 8, borderRadius: 4, background: busColor(b.id), margin: bi === 0 ? '0 0 0 8px' : bi === cfg.buses.length - 1 ? '0 8px 0 0' : 0 }}/>
@@ -202,7 +213,7 @@ export default function HvLoadCard() {
           {TABS.map(([k, t, ic]) => <button key={k} onClick={() => setTab(k)} style={{ padding: '6px 11px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5, background: tab === k ? '#fff' : 'transparent', color: tab === k ? '#1E293B' : '#64748B', boxShadow: tab === k ? '0 1px 2px rgba(0,0,0,.08)' : 'none' }}>{ic}{t}</button>)}
         </div>
       </div>
-      {tab === 'live' && <HvDetails cfg={cfg} lv={lv}/>}
+      {tab === 'live' && <HvDetails cfg={cfg} lv={lv} onSource={isManager ? (i, v) => call(async () => setCfg(await apiFetch('/api/hv/config', { method: 'PUT', body: JSON.stringify({ ...cfg, incomers: cfg.incomers.map(x => x.id === i.id ? { ...x, source: v } : x) }) }))) : undefined}/>}
       {tab === 'failure' && <FailureView key={openPlan ? `p${openPlan.n}` : 'free'} cfg={cfg} readings={[]} lv={lv} init={openPlan?.plan} isManager={isManager} plans={plans}
         onSavePlan={pl => call(async () => { setPlans(await apiFetch(`/api/hv/plans/${encodeURIComponent(pl.key)}`, { method: 'PUT', body: JSON.stringify(pl) })); })}/>}
       {tab === 'plan' && <PlanView cfg={cfg} plans={plans} isManager={isManager} saving={saving}
@@ -216,7 +227,7 @@ export default function HvLoadCard() {
 }
 
 // ── SLD (design loads) + feeder / breaker details ──────────────────
-function HvDetails({ cfg, lv }: { cfg: Cfg; lv: Record<string, LvTrLoad> }) {
+function HvDetails({ cfg, lv, onSource }: { cfg: Cfg; lv: Record<string, LvTrLoad>; onSource?: (i: Incomer, v: string) => void }) {
   const ka = cfg.buses[0]?.faultKa || 31.5, kv = cfg.voltageKv;
   const ic = (i: Incomer) => compsOf(i, () => defaultHvComps('incomer', i, ka, kv)), cc = (c: Coupler) => compsOf(c, () => defaultHvComps('coupler', c, ka, kv)), fc = (f: Feeder) => compsOf(f, () => defaultHvComps('feeder', f, ka, kv));
   const tcl = cfg.feeders.reduce((s, f) => s + f.tclKw, 0), mdl = cfg.feeders.reduce((s, f) => s + f.mdlKw, 0), trs = cfg.feeders.filter(f => f.transformer);
@@ -231,15 +242,15 @@ function HvDetails({ cfg, lv }: { cfg: Cfg; lv: Record<string, LvTrLoad> }) {
         {Object.keys(lv).length > 0 && tile('LV load card', `${n0(Object.values(lv).reduce((s, t) => s + sumPrio(t.est), 0))} kW`, `estimated · ${n0(Object.values(lv).reduce((s, t) => s + sumPrio(t.conn), 0))} kW connected (${Object.keys(lv).length} LV panels)`, '#B45309')}
       </div>
       <div className="glass-card" style={{ padding: 14 }}>
-        <div style={{ fontSize: 11, color: '#64748B', marginBottom: 8 }}>Design loads from the SLD (MDL = connected load × demand factor).</div>
-        <Sld cfg={cfg} closed={new Set(cfg.couplers.filter(c => c.normally === 'Closed').map(c => c.id))} inc={i => ({ kw: i.mdlKw, a: ampOf(i.mdlKw, kv, cfg.pf) })} fdr={f => ({ kw: f.mdlKw || undefined, a: f.mdlKw ? ampOf(f.mdlKw, kv, cfg.pf) : undefined, design: !!f.mdlKw })}/>
+        <div style={{ fontSize: 11, color: '#64748B', marginBottom: 8 }}>Design loads from the SLD (MDL = connected load × demand factor).{onSource ? ' Type where each incomer comes from in the box above it (saved when you press Enter or click away).' : ''}</div>
+        <Sld onSource={onSource} cfg={cfg} closed={new Set(cfg.couplers.filter(c => c.normally === 'Closed').map(c => c.id))} inc={i => ({ kw: i.mdlKw, a: ampOf(i.mdlKw, kv, cfg.pf) })} fdr={f => ({ kw: f.mdlKw || undefined, a: f.mdlKw ? ampOf(f.mdlKw, kv, cfg.pf) : undefined, design: !!f.mdlKw })}/>
       </div>
       <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
         <table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: 1500 }}>
           <thead><tr><th>Panel</th><th>Incomer / feeder</th><th>Bus</th><th>Load type</th><th>Transformer → LV panel</th><th>CT ratio</th><th style={{ textAlign: 'right' }}>TCL kW</th><th style={{ textAlign: 'right' }}>MDL kW</th><th style={{ textAlign: 'right', background: '#FFFBEB' }}>LV connected kW</th><th style={{ textAlign: 'right', background: '#FFFBEB' }}>LV estimated kW</th><th style={{ background: '#FFFBEB' }}>Critical / Essential / Non-ess. (est.)</th><th>Components (make)</th></tr></thead>
           <tbody>
             {cfg.buses.map(b => [
-              ...cfg.incomers.filter(i => i.bus === b.id).map(i => <tr key={i.id} style={{ background: '#F0F9FF' }}><td><b>{i.code}</b></td><td><b>{i.name}</b><div style={{ fontSize: 10, color: '#64748B' }}>{i.rmu} · {i.cable}</div></td><td style={{ whiteSpace: 'nowrap' }}>{b.name}</td><td>EWE supply</td><td/><td>{i.ctRatio}</td><td style={{ textAlign: 'right' }}>{n0(i.tclKw)}</td><td style={{ textAlign: 'right', fontWeight: 700 }}>{n0(i.mdlKw)}</td><td style={{ textAlign: 'right' }}>{(() => { const v = cfg.feeders.filter(f => f.bus === b.id).reduce((s, f) => s + (lv[f.transformer] ? sumPrio(lv[f.transformer].conn) : 0), 0); return v ? n0(v) : ''; })()}</td><td style={{ textAlign: 'right', fontWeight: 700 }}>{(() => { const v = cfg.feeders.filter(f => f.bus === b.id).reduce((s, f) => s + (lv[f.transformer] ? sumPrio(lv[f.transformer].est) : 0), 0); return v ? n0(v) : ''; })()}</td><td/><td style={{ fontSize: 11, color: '#475569' }}>{compSummary(ic(i))}</td></tr>),
+              ...cfg.incomers.filter(i => i.bus === b.id).map(i => <tr key={i.id} style={{ background: '#F0F9FF' }}><td><b>{i.code}</b></td><td><b>{i.name}</b>{i.source && <div style={{ fontSize: 10, color: '#0369A1', fontWeight: 700 }}>from {i.source}</div>}<div style={{ fontSize: 10, color: '#64748B' }}>{i.rmu} · {i.cable}</div></td><td style={{ whiteSpace: 'nowrap' }}>{b.name}</td><td>EWE supply</td><td/><td>{i.ctRatio}</td><td style={{ textAlign: 'right' }}>{n0(i.tclKw)}</td><td style={{ textAlign: 'right', fontWeight: 700 }}>{n0(i.mdlKw)}</td><td style={{ textAlign: 'right' }}>{(() => { const v = cfg.feeders.filter(f => f.bus === b.id).reduce((s, f) => s + (lv[f.transformer] ? sumPrio(lv[f.transformer].conn) : 0), 0); return v ? n0(v) : ''; })()}</td><td style={{ textAlign: 'right', fontWeight: 700 }}>{(() => { const v = cfg.feeders.filter(f => f.bus === b.id).reduce((s, f) => s + (lv[f.transformer] ? sumPrio(lv[f.transformer].est) : 0), 0); return v ? n0(v) : ''; })()}</td><td/><td style={{ fontSize: 11, color: '#475569' }}>{compSummary(ic(i))}</td></tr>),
               ...cfg.feeders.filter(f => f.bus === b.id).map(f => <tr key={f.code} style={{ opacity: f.spare ? 0.6 : 1 }}><td>{f.code}</td><td>{f.name}{f.area && <div style={{ fontSize: 10, color: '#64748B' }}>{f.area}</div>}</td><td style={{ whiteSpace: 'nowrap' }}>{b.name}</td><td>{f.loadType} {chip(f.priority, PRI_C[f.priority] || PRI_C.Essential)}</td>
                 <td>{f.transformer ? `${f.transformer} ${f.kva} kVA → ${f.lvPanel}${f.substation ? ` (${f.substation})` : ''}` : '—'}</td><td>{f.ctRatio}</td><td style={{ textAlign: 'right' }}>{f.tclKw ? n0(f.tclKw) : ''}</td><td style={{ textAlign: 'right', fontWeight: 700 }}>{f.mdlKw ? n0(f.mdlKw) : ''}</td>{(() => { const t = lv[f.transformer]; return t ? <><td style={{ textAlign: 'right' }}>{n0(sumPrio(t.conn))}</td><td style={{ textAlign: 'right', fontWeight: 700 }}>{n0(sumPrio(t.est))}</td><td style={{ fontSize: 11, whiteSpace: 'nowrap' }}>{PRIOS.map((p, k) => <span key={p} style={{ color: (PRI_C[p] || PRI_C.Essential)[1], fontWeight: 700 }}>{k ? ' / ' : ''}{n0(t.est[p])}</span>)}</td></> : <td colSpan={3} style={{ fontSize: 11, color: '#94A3B8' }}>{f.transformer ? 'LV SLD pending' : ''}</td>; })()}<td style={{ fontSize: 11, color: '#475569' }}>{compSummary(fc(f))}</td></tr>),
             ])}
@@ -378,6 +389,7 @@ function FailureView({ cfg, readings, lv, init, isManager, plans, onSavePlan }: 
         txt(`${i.code} · ${i.name}`, cx, yInc + 5, 8, { bold: true, align: 'center' });
         txt(down ? 'FAILED - breaker OPEN' : mine ? `${n0(g.loadKw)} kW · ${n1(g.amps)} A (${n0(g.pct)}%)` : 'standby', cx, yInc + 10.5, 7.5, { bold: true, color: down ? RED : mine ? (g.pct > 100 ? RED : GREEN) : GREY, align: 'center' });
         txt(`${i.rmu} · CT ${i.ctRatio}`, cx, yInc + 15.5, 6, { color: [100, 116, 139], align: 'center' });
+        if (i.source) txt(`from ${i.source}`, cx, yInc - 1.2, 6.5, { bold: true, color: [3, 105, 161], align: 'center' });
         line(cx, yInc + 19, cx, yIncBrk - 1.8, on ? GREEN : GREY, 0.6); breaker(cx, yIncBrk, on, 4.2); line(cx, yIncBrk + 2.1, cx, yBus, on ? GREEN : GREY, 0.6);
         txt(on ? 'ON' : 'OFF', cx + 3.5, yIncBrk + 1, 7, { bold: true, color: on ? GREEN : RED });
       });
@@ -640,12 +652,12 @@ function FeedersView({ cfg, isManager, saving, onSave, onReset }: { cfg: Cfg; is
       <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
         <div style={{ padding: '10px 14px', fontWeight: 800, fontSize: 13, borderBottom: '1px solid #E5E7EB' }}>Incomers & bus couplers</div>
         <table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: 900 }}>
-          <thead><tr><th>Panel</th><th>Name</th><th>Bus</th><th>RMU</th><th>Cable</th><th>CT ratio</th><th style={{ width: 110 }}>Capacity A</th><th style={{ textAlign: 'right' }}>TCL kW</th><th style={{ textAlign: 'right' }}>MDL kW</th><th>Components</th></tr></thead>
-          <tbody>{d.incomers.map((i, k) => { const cs = compsOf(i, () => defaultHvComps('incomer', i, ka, d.voltageKv)); return [<tr key={i.id}><td><b>{i.code}</b></td><td>{cell(i.name, v => setI(k, 'name', v))}</td><td>{cfg.buses.find(b => b.id === i.bus)?.name}</td><td>{i.rmu}</td><td>{i.cable}</td><td>{i.ctRatio}</td>
+          <thead><tr><th>Panel</th><th>Name</th><th style={{ minWidth: 200 }}>Incoming from</th><th>Bus</th><th>RMU</th><th>Cable</th><th>CT ratio</th><th style={{ width: 110 }}>Capacity A</th><th style={{ textAlign: 'right' }}>TCL kW</th><th style={{ textAlign: 'right' }}>MDL kW</th><th>Components</th></tr></thead>
+          <tbody>{d.incomers.map((i, k) => { const cs = compsOf(i, () => defaultHvComps('incomer', i, ka, d.voltageKv)); return [<tr key={i.id}><td><b>{i.code}</b></td><td>{cell(i.name, v => setI(k, 'name', v))}</td><td>{cell(i.source || '', v => setI(k, 'source', v))}</td><td>{cfg.buses.find(b => b.id === i.bus)?.name}</td><td>{i.rmu}</td><td>{i.cable}</td><td>{i.ctRatio}</td>
             <td>{cell(i.capacityA, v => setI(k, 'capacityA', Number(v) || 0), 'number')}</td><td style={{ textAlign: 'right' }}>{n0(i.tclKw)}</td><td style={{ textAlign: 'right' }}>{n0(i.mdlKw)}</td><td>{cbtn('i' + k, cs, !!i.components?.length)}</td></tr>,
-            open === 'i' + k && <tr key={'ci' + k}><td colSpan={10}><ComponentEditor comps={cs} ro={ro} isDefault={!i.components?.length} onChange={x => setCompsI(k, x)}/></td></tr>]; })}
-            {d.couplers.map((c, k) => { const cs = compsOf(c, () => defaultHvComps('coupler', c, ka, d.voltageKv)); return [<tr key={c.id} style={{ background: '#F8FAFC' }}><td><b>{c.id}</b></td><td>{c.name}</td><td>{c.between.map(b => cfg.buses.find(x => x.id === b)?.name).join(' ↔ ')}</td><td/><td/><td>{c.ctRatio}</td><td>normally {c.normally.toLowerCase()}</td><td/><td/><td>{cbtn('c' + k, cs, !!c.components?.length)}</td></tr>,
-              open === 'c' + k && <tr key={'cc' + k}><td colSpan={10}><ComponentEditor comps={cs} ro={ro} isDefault={!c.components?.length} onChange={x => setCompsC(k, x)}/></td></tr>]; })}</tbody>
+            open === 'i' + k && <tr key={'ci' + k}><td colSpan={11}><ComponentEditor comps={cs} ro={ro} isDefault={!i.components?.length} onChange={x => setCompsI(k, x)}/></td></tr>]; })}
+            {d.couplers.map((c, k) => { const cs = compsOf(c, () => defaultHvComps('coupler', c, ka, d.voltageKv)); return [<tr key={c.id} style={{ background: '#F8FAFC' }}><td><b>{c.id}</b></td><td>{c.name}</td><td/><td>{c.between.map(b => cfg.buses.find(x => x.id === b)?.name).join(' ↔ ')}</td><td/><td/><td>{c.ctRatio}</td><td>normally {c.normally.toLowerCase()}</td><td/><td/><td>{cbtn('c' + k, cs, !!c.components?.length)}</td></tr>,
+              open === 'c' + k && <tr key={'cc' + k}><td colSpan={11}><ComponentEditor comps={cs} ro={ro} isDefault={!c.components?.length} onChange={x => setCompsC(k, x)}/></td></tr>]; })}</tbody>
         </table>
         <div style={{ padding: '8px 14px', fontSize: 11, color: '#64748B' }}>Couplers: {cfg.couplers.map(c => `${c.id} ${c.name} (${c.between.map(b => cfg.buses.find(x => x.id === b)?.name).join(' ↔ ')}, CT ${c.ctRatio}, normally ${c.normally})`).join(' · ')}. {cfg.updatedBy ? `Last changed by ${cfg.updatedBy.replace(/\s*\(.*\)$/, '')} on ${fmtDT(cfg.updatedAt)}.` : 'Layout from the SLD drawing.'}</div>
       </div>
