@@ -103,7 +103,7 @@ export default function EquipmentMaster() {
     return matchSearch && matchStatus && matchType;
   });
 
-  const thStyle: React.CSSProperties = { padding: '9px 12px', textAlign: 'left', fontSize: 10, fontWeight: 700, color: '#1e293b', textTransform: 'uppercase', letterSpacing: 0.5, background: '#1e293b', whiteSpace: 'nowrap' };
+  const thStyle: React.CSSProperties = { padding: '9px 12px', textAlign: 'left', fontSize: 10, fontWeight: 700, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.5, background: '#F1F5F9', borderBottom: '1px solid #E2E8F0', whiteSpace: 'nowrap' };
   const tdStyle: React.CSSProperties = { padding: '9px 12px', fontSize: 12, color: '#334155', verticalAlign: 'middle' };
 
   return (

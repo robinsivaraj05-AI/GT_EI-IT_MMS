@@ -242,9 +242,9 @@ export default function AccessoriesEntry() {
   }, [displayed]);
 
   const pages = Math.ceil(total / 25);
-  const thStyle: React.CSSProperties = { padding: '9px 12px', textAlign: 'left', fontSize: 10, fontWeight: 700, color: '#1e293b', textTransform: 'uppercase', letterSpacing: 0.5, background: '#1e293b', whiteSpace: 'nowrap' };
+  const thStyle: React.CSSProperties = { padding: '9px 12px', textAlign: 'left', fontSize: 10, fontWeight: 700, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.5, background: '#F1F5F9', borderBottom: '1px solid #E2E8F0', whiteSpace: 'nowrap' };
   const tdStyle: React.CSSProperties = { padding: '8px 12px', fontSize: 12, color: '#334155', verticalAlign: 'middle' };
-  const itemThStyle: React.CSSProperties = { padding: '5px 8px', fontSize: 10, fontWeight: 700, color: '#fff', background: '#334155', textTransform: 'uppercase', letterSpacing: 0.4 };
+  const itemThStyle: React.CSSProperties = { padding: '5px 8px', fontSize: 10, fontWeight: 700, color: '#92400E', background: '#FEF3C7', borderBottom: '1px solid #FDE68A', textAlign: 'left', textTransform: 'uppercase', letterSpacing: 0.4 };
 
   const categoryColor: Record<string, { bg: string; color: string }> = {
     Fuel:        { bg: '#fef9c3', color: '#a16207' },
@@ -319,13 +319,13 @@ export default function AccessoriesEntry() {
                     return (
                       <>
                         <tr key={`hdr-${group.key}`} onClick={() => toggleMonth(group.key)}
-                          style={{ background: 'linear-gradient(90deg,#78350f 0%,#92400e 50%,#b45309 100%)', cursor: 'pointer', userSelect: 'none' }}>
-                          <td colSpan={8} style={{ padding: '10px 16px' }}>
+                          style={{ background: '#FFFBEB', borderBottom: '1px solid #FDE68A', cursor: 'pointer', userSelect: 'none' }}>
+                          <td colSpan={8} style={{ padding: '10px 16px', boxShadow: 'inset 4px 0 0 #D97706' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                              <span style={{ fontSize: 14, color: 'rgba(255,255,255,0.7)', minWidth: 14 }}>{monthExpanded ? '▾' : '▸'}</span>
-                              <span style={{ fontSize: 13, fontWeight: 700, color: '#fff', minWidth: 140, letterSpacing: 0.3 }}>{group.label}</span>
-                              <span style={{ fontSize: 11, color: '#fcd34d', background: 'rgba(255,255,255,0.15)', padding: '2px 9px', borderRadius: 10 }}>{group.entries.length} entr{group.entries.length === 1 ? 'y' : 'ies'}</span>
-                              <span style={{ marginLeft: 'auto', fontSize: 13, fontWeight: 800, color: '#fff' }}>AED {group.totalCost.toLocaleString('en-AE')}</span>
+                              <span style={{ fontSize: 14, color: '#78350F', minWidth: 14 }}>{monthExpanded ? '▾' : '▸'}</span>
+                              <span style={{ fontSize: 13, fontWeight: 800, color: '#78350F', minWidth: 140, letterSpacing: 0.3 }}>{group.label}</span>
+                              <span style={{ fontSize: 11, color: '#B45309', fontWeight: 700, background: '#FEF3C7', padding: '2px 9px', borderRadius: 10 }}>{group.entries.length} entr{group.entries.length === 1 ? 'y' : 'ies'}</span>
+                              <span style={{ marginLeft: 'auto', fontSize: 13, fontWeight: 800, color: '#B45309' }}>AED {group.totalCost.toLocaleString('en-AE')}</span>
                             </div>
                           </td>
                         </tr>
@@ -487,7 +487,7 @@ export default function AccessoriesEntry() {
                     <thead>
                       <tr>
                         {['Item Name','Category','Unit','Quantity','Unit Rate (AED)','Total Cost (AED)',''].map(h => (
-                          <th key={h} style={{ padding: '8px 10px', textAlign: h === 'Total Cost (AED)' ? 'right' : 'left', fontSize: 10, fontWeight: 700, color: '#1e293b', textTransform: 'uppercase', letterSpacing: 0.5, background: '#1e293b', whiteSpace: 'nowrap' }}>{h}</th>
+                          <th key={h} style={{ padding: '8px 10px', textAlign: h === 'Total Cost (AED)' ? 'right' : 'left', fontSize: 10, fontWeight: 700, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.5, background: '#F1F5F9', borderBottom: '1px solid #E2E8F0', whiteSpace: 'nowrap' }}>{h}</th>
                         ))}
                       </tr>
                     </thead>
