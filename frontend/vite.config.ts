@@ -5,15 +5,22 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
-  const deptAbbr    = env.VITE_DEPT_ABBR    || 'E&I'
   const companyName = env.VITE_COMPANY_NAME || 'Glass Technology (MENA) L.L.C'
-  const appShortName = env.VITE_APP_SHORT_NAME || 'GT-EI-MMS'
-  const appName      = env.VITE_APP_NAME      || 'GT-EI Maintenance Management System'
+  const appShortName = env.VITE_APP_SHORT_NAME || 'GT-E&I,IT_MMS'
+  const appName      = env.VITE_APP_NAME      || 'GT-E&I,IT Maintenance Management System'
+  // Browser-tab / home-screen title: Vite only fills %VITE_APP_SHORT_NAME% in index.html when the variable is set
+  // (e.g. in Vercel). Without it the raw "%VITE_APP_SHORT_NAME%" showed in the tab — fill in the default here.
+  const escHtml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
+  const appTitle = {
+    name: 'app-title',
+    transformIndexHtml: { order: 'post' as const, handler: (html: string) => html.split('%VITE_APP_SHORT_NAME%').join(escHtml(appShortName)) },
+  }
 
   return {
     plugins: [
       react(),
       tailwindcss(),
+      appTitle,
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: ['favicon.svg', 'pwa-icon.svg', 'pwa-icon-maskable.svg'],
