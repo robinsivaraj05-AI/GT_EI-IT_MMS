@@ -1,33 +1,35 @@
+import crypto from 'crypto';
 import User from '../models/User';
 
-// The app used to check these four logins in the browser. On first start
-// with the new server-side login, create them as real accounts (hashed
-// passwords) so everyone can still sign in, and flag them so the app asks
-// each user to change the password.
+// Logins created / removed when the server starts.
 //
-// Set SEED_PASSWORD_MANAGER / _DEPUTY / _SHIFT / _GUEST in the server
-// environment to use different initial passwords. Existing accounts are
-// never touched.
-const INITIAL_USERS = [
-  { email: 'manager@mms.com', name: 'Senthil Babu',  role: 'manager',        employeeId: 'EMP-000', env: 'SEED_PASSWORD_MANAGER', fallback: 'mgr@2026', department: 'Electrical & Instrumentation, IT' },
-  { email: 'deputy@mms.com',  name: 'Rabin Sivaraj', role: 'deputy_manager', employeeId: 'EMP-001', env: 'SEED_PASSWORD_DEPUTY',  fallback: 'dm@2026',  department: 'Electrical & Instrumentation, IT' },
-  { email: 'shift@mms.com',   name: 'Arun Selvam',   role: 'shift_engineer', employeeId: 'EMP-002', env: 'SEED_PASSWORD_SHIFT',   fallback: 'se@2026',  department: 'Electrical & Instrumentation' },
-  { email: 'guest@mms.com',   name: 'Guest User',    role: 'guest',          employeeId: 'EMP-005', env: 'SEED_PASSWORD_GUEST',   fallback: 'guest123', department: 'General' },
-] as const;
+// Super admin: one login with full access (role "manager" = everything the Manager and Deputy Manager can do).
+// Its first password comes from SUPERADMIN_PASSWORD in the server environment (Render → Environment) — never from
+// the code, because the repository is public. Without it, a random one-time password is written once to the
+// server log. Either way the app asks to change it after the first sign-in. An existing account is never touched.
+//
+// The old built-in demo logins (manager@ / deputy@ / shift@ / guest@mms.com) are no longer created. They are
+// removed permanently once, right after the super admin has been created.
+export const SUPER_ADMIN = { email: 'superadmineimms@glasstechnology', name: 'Super Admin', role: 'manager', employeeId: 'SA-000', department: 'Electrical & Instrumentation, IT' } as const;
+export const REMOVED_DEFAULT_LOGINS = ['manager@mms.com', 'deputy@mms.com', 'shift@mms.com', 'guest@mms.com'];
 
 export async function seedUsers() {
-  for (const u of INITIAL_USERS) {
-    try {
-      if (await User.exists({ email: u.email })) continue;
-      const fromEnv = process.env[u.env];
-      await User.create({
-        email: u.email, name: u.name, role: u.role, employeeId: u.employeeId, department: u.department,
-        password: fromEnv || u.fallback,
-        mustChangePassword: true,
-      });
-      console.log(`👤 Created login ${u.email} (${u.role})${fromEnv ? '' : ' with the previous default password — change it after first login'}`);
-    } catch (err: any) {
-      console.error(`❌ Could not create login ${u.email}:`, err.message);
+  try {
+    if (await User.exists({ email: SUPER_ADMIN.email })) return;
+    const fromEnv = (process.env.SUPERADMIN_PASSWORD || '').trim();
+    const password = fromEnv.length >= 8 ? fromEnv : crypto.randomBytes(12).toString('base64url');
+    const sameId = await User.exists({ employeeId: SUPER_ADMIN.employeeId });
+    await User.create({ ...SUPER_ADMIN, employeeId: sameId ? `SA-${Date.now()}` : SUPER_ADMIN.employeeId, password, mustChangePassword: true });
+    console.log(`👤 Created super admin login ${SUPER_ADMIN.email}`
+      + (fromEnv.length >= 8 ? ' with the password from SUPERADMIN_PASSWORD' : ` — one-time password: ${password} (set SUPERADMIN_PASSWORD to choose it; change it after the first sign-in)`));
+    // The super admin exists now → remove the old demo logins permanently (only this once)
+    for (const email of REMOVED_DEFAULT_LOGINS) {
+      const u: any = await User.findOne({ email });
+      if (!u) continue;
+      await User.findByIdAndDelete(String(u._id));
+      console.log(`🗑️  Removed default login ${email} (${u.name}, ${u.role})`);
     }
+  } catch (err: any) {
+    console.error('❌ Could not set up the super admin login:', err.message);
   }
 }
