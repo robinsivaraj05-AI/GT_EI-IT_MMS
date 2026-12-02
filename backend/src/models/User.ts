@@ -17,6 +17,9 @@ export interface IUser extends Document {
   holdReason?: string;
   sessionsValidAfter?: Date;
   tokenVersion?: number;
+  isSuperAdmin?: boolean;
+  access?: { module: string; level: number; until?: Date | null; note?: string; by?: string; at?: Date }[];
+  accessLog?: { at: Date; by: string; module: string; from: string; to: string; until?: Date | null; note?: string }[];
   comparePassword(candidate: string): Promise<boolean>;
 }
 
@@ -37,6 +40,11 @@ const UserSchema = new Schema<IUser>({
   holdReason: { type: String, default: '' },            // why the login is on hold
   sessionsValidAfter: { type: Date },                   // when the sessions were last ended (password reset / hold)
   tokenVersion: { type: Number, default: 0 },           // +1 on password reset / hold → older login tokens stop working
+  // Super Admin: controls the module access of every login (see config/modules.ts)
+  isSuperAdmin: { type: Boolean, default: false },
+  // Per-login module access set by the Super Admin; overrides the role default for that module (optional end date)
+  access: { type: [{ module: String, level: Number, until: Date, note: String, by: String, at: Date, _id: false }], default: [] },
+  accessLog: { type: [{ at: Date, by: String, module: String, from: String, to: String, until: Date, note: String, _id: false }], default: [] },
 }, { timestamps: true });
 
 // Mongoose 9 no longer passes `next` to pre hooks — an async hook just resolves.

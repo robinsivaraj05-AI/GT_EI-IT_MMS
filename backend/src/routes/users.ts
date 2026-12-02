@@ -1,7 +1,8 @@
 import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
 import User from '../models/User';
-import { authorize, forgetUserStatus } from '../middleware/auth';
+import { authorize, forgetUserStatus, forgetUserAccess } from '../middleware/auth';
+import { MODULES, LEVELS, roleDefault, activeGrants } from '../config/modules';
 import { logActivity } from '../middleware/activityLog';
 
 // /api/users — login management for the Manager and Deputy Manager:
@@ -14,9 +15,14 @@ const ROLE_LABEL: Record<string, string> = { manager: 'Manager', deputy_manager:
 const view = (u: any) => ({
   id: String(u._id), name: u.name, loginId: u.email, role: u.role, department: u.department, employeeId: u.employeeId, shift: u.shift || '', phone: u.phone || '',
   isActive: u.isActive !== false, holdReason: u.holdReason || '', mustChangePassword: !!u.mustChangePassword, lastLoginAt: u.lastLoginAt || null, createdAt: u.createdAt || null,
+  isSuperAdmin: !!u.isSuperAdmin,
+  access: (u.access || []).map((g: any) => ({ module: g.module, level: Number(g.level) || 0, until: g.until || null, note: g.note || '', by: g.by || '', at: g.at || null })),
+  activeAccess: activeGrants(u.access).length,
 });
 const me = (req: Request) => (req as any).user || {};
 const isMgr = (req: Request) => me(req).role === 'manager';
+const isSuper = async (req: Request) => { try { const x: any = await User.findById(me(req).id); return !!x?.isSuperAdmin; } catch { return false; } };
+const SA_ONLY = 'Only the Super Admin can change the Super Admin login';
 // Deputy Manager manages everyone except Manager logins, and can't make someone Manager
 const mayTouch = (req: Request, target: any) => isMgr(req) || target.role !== 'manager';
 const log = (req: Request, action: string, item: string) => logActivity({ userId: me(req).id, role: me(req).role, userName: `${me(req).name} (${me(req).email})`, module: 'Login & Users', action, item, path: req.originalUrl, method: req.method });
@@ -34,6 +40,61 @@ async function activeManagers(exceptId?: string) { return (await all()).filter(u
 router.get('/', async (_req: Request, res: Response) => {
   const list = (await all()).map(view).sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || a.name.localeCompare(b.name));
   res.json(list);
+});
+
+// ── Module access (Super Admin) ──
+// List of modules, levels and each role's default — for the access editor
+router.get('/access/modules', async (req: Request, res: Response) => {
+  const roles = ['manager', 'deputy_manager', 'shift_engineer', 'guest'];
+  res.json({ levels: LEVELS, modules: MODULES.map(m => ({ key: m.key, label: m.label, group: m.group, defaults: Object.fromEntries(roles.map(r => [r, roleDefault(r, m.key)])) })),
+    canEdit: await isSuper(req) });
+});
+// Set one login's access per module: [{ module, level (0-4) | null = role default, until?: 'YYYY-MM-DD', note? }]
+router.put('/:id/access', async (req: Request, res: Response) => {
+  if (!(await isSuper(req))) return res.status(403).json({ message: 'Only the Super Admin can change module access' });
+  const u: any = await User.findById(req.params.id);
+  if (!u) return res.status(404).json({ message: 'Login not found' });
+  if (u.isSuperAdmin) return res.status(400).json({ message: 'The Super Admin always has full access' });
+  const rows: any[] = Array.isArray(req.body?.access) ? req.body.access : null as any;
+  if (!rows) return res.status(400).json({ message: 'Nothing to save' });
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dubai' });
+  const by = `${me(req).name || ''}`.trim() || 'Super Admin', now = new Date();
+  const next: any[] = [];
+  for (const r of rows) {
+    const mod = MODULES.find(m => m.key === r?.module); if (!mod) return res.status(400).json({ message: `Unknown module ${r?.module}` });
+    if (r.level === null || r.level === undefined || r.level === '') continue;      // role default
+    const level = Number(r.level); if (![0, 1, 2, 3, 4].includes(level)) return res.status(400).json({ message: `${mod.label}: choose an access level` });
+    let until: Date | null = null;
+    if (r.until) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(r.until))) return res.status(400).json({ message: `${mod.label}: invalid end date` });
+      if (String(r.until) < today) return res.status(400).json({ message: `${mod.label}: the end date is in the past` });
+      until = new Date(`${r.until}T23:59:59+04:00`);                                  // valid until the end of that day (UAE)
+    }
+    const old = (u.access || []).find((g: any) => g.module === mod.key);
+    const same = old && Number(old.level) === level && String(old.until ? new Date(old.until).getTime() : '') === String(until ? until.getTime() : '');
+    next.push(same ? { ...old.toObject?.() ?? old, note: String(r.note || old.note || '').slice(0, 200) } : { module: mod.key, level, until, note: String(r.note || '').slice(0, 200), by, at: now });
+  }
+  // history: what changed per module
+  const label = (lv: any, role: string, key: string) => lv === undefined ? `role default (${LEVELS[roleDefault(role, key)]})` : LEVELS[Number(lv)] || '?';
+  const changes: any[] = [];
+  for (const m of MODULES) {
+    const a = (u.access || []).find((g: any) => g.module === m.key), b = next.find(g => g.module === m.key);
+    const fa = a ? `${label(a.level, u.role, m.key)}${a.until ? ` until ${new Date(a.until).toLocaleDateString('en-CA', { timeZone: 'Asia/Dubai' })}` : ''}` : label(undefined, u.role, m.key);
+    const fb = b ? `${label(b.level, u.role, m.key)}${b.until ? ` until ${new Date(b.until).toLocaleDateString('en-CA', { timeZone: 'Asia/Dubai' })}` : ''}` : label(undefined, u.role, m.key);
+    if (fa !== fb) changes.push({ at: now, by, module: m.key, from: fa, to: fb, until: b?.until || null, note: b?.note || '' });
+  }
+  if (!changes.length) return res.json(view(u));
+  u.access = next;
+  u.accessLog = [...changes, ...(u.accessLog || [])].slice(0, 300);
+  await u.save(); forgetUserAccess(String(u._id));
+  log(req, 'Module access changed', `${u.name} (${u.email}) — ${changes.map(c => `${MODULES.find(m => m.key === c.module)?.label}: ${c.to}`).join('; ')}`);
+  res.json(view(u));
+});
+// Access change history of one login
+router.get('/:id/access-log', async (req: Request, res: Response) => {
+  const u: any = await User.findById(req.params.id);
+  if (!u) return res.status(404).json({ message: 'Login not found' });
+  res.json((u.accessLog || []).map((x: any) => ({ at: x.at, by: x.by, module: x.module, label: MODULES.find(m => m.key === x.module)?.label || x.module, from: x.from, to: x.to, note: x.note || '' })));
 });
 
 router.post('/', async (req: Request, res: Response) => {
@@ -59,6 +120,7 @@ router.put('/:id', async (req: Request, res: Response) => {
   const u: any = await User.findById(req.params.id);
   if (!u) return res.status(404).json({ message: 'Login not found' });
   if (!mayTouch(req, u)) return res.status(403).json({ message: 'Only the Manager can change a Manager login' });
+  if (u.isSuperAdmin && !(await isSuper(req))) return res.status(403).json({ message: SA_ONLY });
   const b = req.body || {};
   if (b.role !== undefined) {
     if (!ROLES.includes(b.role)) return res.status(400).json({ message: 'Select the role' });
@@ -89,6 +151,7 @@ router.post('/:id/reset-password', async (req: Request, res: Response) => {
   const u: any = await User.findById(req.params.id);
   if (!u) return res.status(404).json({ message: 'Login not found' });
   if (!mayTouch(req, u)) return res.status(403).json({ message: 'Only the Manager can reset a Manager password' });
+  if (u.isSuperAdmin && !(await isSuper(req))) return res.status(403).json({ message: SA_ONLY });
   const pw = String(req.body?.password || '') || tempPassword();
   if (pw.length < 8) return res.status(400).json({ message: 'Password must be at least 8 characters' });
   u.password = pw; u.mustChangePassword = true; u.sessionsValidAfter = new Date(); u.tokenVersion = (Number(u.tokenVersion) || 0) + 1;
@@ -101,6 +164,7 @@ router.post('/:id/status', async (req: Request, res: Response) => {
   const u: any = await User.findById(req.params.id);
   if (!u) return res.status(404).json({ message: 'Login not found' });
   if (!mayTouch(req, u)) return res.status(403).json({ message: 'Only the Manager can hold a Manager login' });
+  if (u.isSuperAdmin && !(await isSuper(req))) return res.status(403).json({ message: SA_ONLY });
   const active = !!req.body?.active;
   if (!active) {
     if (String(u._id) === me(req).id) return res.status(400).json({ message: 'You cannot put your own login on hold' });
@@ -118,6 +182,7 @@ router.delete('/:id', async (req: Request, res: Response) => {
   const u: any = await User.findById(req.params.id);
   if (!u) return res.status(404).json({ message: 'Login not found' });
   if (!mayTouch(req, u)) return res.status(403).json({ message: 'Only the Manager can delete a Manager login' });
+  if (u.isSuperAdmin && !(await isSuper(req))) return res.status(403).json({ message: SA_ONLY });
   if (String(u._id) === me(req).id) return res.status(400).json({ message: 'You cannot delete your own login' });
   if (u.role === 'manager' && await activeManagers(String(u._id)) === 0) return res.status(400).json({ message: 'Keep at least one active Manager login' });
   await (User as any).findByIdAndDelete(String(u._id)); forgetUserStatus(String(u._id));
