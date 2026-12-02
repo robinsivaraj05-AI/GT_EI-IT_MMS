@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useRef, useCallb
 import type { User, UserRole } from '../types';
 import { mockUser } from '../data/mockData';
 import { TOKEN_KEY, UNAUTHORIZED_EVENT } from '../utils/authFetch';
+import { setAccessGrants } from '../config/modules';
 
 interface AuthContextType {
   user: User | null;
@@ -13,7 +14,7 @@ interface AuthContextType {
   loading: boolean;
 }
 
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
+export const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 // Profile fields that survive across sessions (name, phone, etc.) — keyed by empId
 const profileKey = (empId: string) => `mms_profile_${empId}`;
@@ -66,7 +67,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const stored = sessionStorage.getItem('mms_user');
     const expiry = parseInt(sessionStorage.getItem('mms_expiry') || '0', 10);
     if (stored && sessionStorage.getItem(TOKEN_KEY) && Date.now() < expiry) {
-      try { setUser(JSON.parse(stored)); } catch { sessionStorage.clear(); }
+      try { const u = JSON.parse(stored); setAccessGrants(u.access); setUser(u); } catch { sessionStorage.clear(); }
     } else {
       // Stale or expired — clear everything so user must re-authenticate
       sessionStorage.removeItem('mms_user');
@@ -88,7 +89,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!res.ok || !data.token) {
         return data.message || (res.status >= 500 ? 'Server is starting up — please try again in a moment.' : 'Invalid email or password.');
       }
-      const su = data.user as { name: string; email: string; role: UserRole; department: string; employeeId: string; mustChangePassword?: boolean };
+      const su = data.user as { name: string; email: string; role: UserRole; department: string; employeeId: string; mustChangePassword?: boolean; isSuperAdmin?: boolean; access?: User['access'] };
       // Restore any profile fields the user saved in a previous session
       let saved: Partial<User> = {};
       try {
@@ -105,7 +106,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         employeeId: saved.employeeId ?? su.employeeId,
         department: saved.department ?? su.department,
         mustChangePassword: !!su.mustChangePassword,
+        isSuperAdmin: !!su.isSuperAdmin,
+        access: su.access || [],
       };
+      setAccessGrants(u.access);
       sessionStorage.setItem(TOKEN_KEY, data.token);
       sessionStorage.setItem('mms_user', JSON.stringify(u));
       sessionStorage.setItem('mms_expiry', String(Date.now() + INACTIVITY_MS));
@@ -119,6 +123,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   // ── Update user profile ───────────────────────────────────────────────────
+  // ── Keep role and module access current (the Super Admin may change them while you are signed in) ──
+  const signedIn = !!user;
+  useEffect(() => {
+    if (!signedIn) return;
+    let stop = false;
+    const refresh = async () => {
+      try {
+        const r = await fetch('/api/auth/me');
+        if (!r.ok || stop) return;
+        const me = await r.json();
+        setAccessGrants(me.access);
+        setUser(prev => {
+          if (!prev) return prev;
+          const same = prev.role === me.role && !!prev.isSuperAdmin === !!me.isSuperAdmin && JSON.stringify(prev.access || []) === JSON.stringify(me.access || []);
+          if (same) return prev;
+          const next = { ...prev, role: me.role, isSuperAdmin: !!me.isSuperAdmin, access: me.access || [] };
+          sessionStorage.setItem('mms_user', JSON.stringify(next));
+          return next;
+        });
+      } catch { /* offline — try again later */ }
+    };
+    refresh();
+    const t = setInterval(refresh, 60000);
+    window.addEventListener('focus', refresh);
+    return () => { stop = true; clearInterval(t); window.removeEventListener('focus', refresh); };
+  }, [signedIn]);
+
   const updateUser = (patch: Partial<User>) => {
     setUser(prev => {
       if (!prev) return prev;

@@ -1,6 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useContext } from 'react';
 import { Outlet, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { canSeePage } from '../../config/access';
+import { roleForPage } from '../../config/modules';
+import { AuthContext } from '../../context/AuthContext';
 import Sidebar from './Sidebar';
 import ErrorBoundary from '../ErrorBoundary';
 import Header from './Header';
@@ -76,7 +78,7 @@ export default function Layout() {
           padding: isMobile ? '12px' : '20px 24px',
           background: '#F0F4F8',
         }}>
-          {canSeePage(user?.role, location.pathname) ? <ErrorBoundary key={location.pathname} where={location.pathname}><Outlet /></ErrorBoundary> : (
+          {canSeePage(user?.role, location.pathname) ? <ErrorBoundary key={location.pathname} where={location.pathname}><PageRole path={location.pathname}><Outlet /></PageRole></ErrorBoundary> : (
             <div className="glass-card" style={{ maxWidth: 520, margin: '40px auto', padding: isMobile ? 20 : 32, textAlign: 'center' }}>
               <div style={{ fontSize: 34, marginBottom: 8 }}>🔒</div>
               <div style={{ fontSize: 15, fontWeight: 700, color: '#1e293b', marginBottom: 6 }}>Not available for your role</div>
@@ -88,4 +90,14 @@ export default function Layout() {
       </div>
     </div>
   );
+}
+
+// Inside a page, the login works with the role that matches its module access (set by the Super Admin):
+// e.g. an Engineer given Edit on Employees gets the editing screens there; a login limited to Read gets view-only screens.
+function PageRole({ path, children }: { path: string; children: React.ReactNode }) {
+  const ctx = useContext(AuthContext);
+  if (!ctx?.user) return <>{children}</>;
+  const role = roleForPage(ctx.user.role, path);
+  if (role === ctx.user.role) return <>{children}</>;
+  return <AuthContext.Provider value={{ ...ctx, user: { ...ctx.user, role: role! } }}>{children}</AuthContext.Provider>;
 }

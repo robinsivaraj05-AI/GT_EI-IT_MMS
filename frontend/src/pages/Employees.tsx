@@ -1,6 +1,7 @@
 ﻿import { useState, useEffect } from 'react';
 import { byHierarchy } from '../utils/designationRank';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { levelOf } from '../config/modules';
 import { useAuth } from '../context/AuthContext';
 import {
   Users, UserCheck, UserX, UserPlus, AlertTriangle, Search, Download,
@@ -116,6 +117,8 @@ export default function Employees() {
   const { employees, loading, addEmployee, updateEmployee, deleteEmployee } = useEmployees();
   const { user } = useAuth();
   const isAdmin = user?.role === 'manager' || user?.role === 'deputy_manager';   // Deputy Manager has full access
+  // deleting a whole employee record needs "Delete" access to Employees (the Super Admin can give Edit without Delete)
+  const canDeleteEmp = isAdmin && levelOf(user?.role, 'employees') >= 4;
 
   const location = useLocation();
   const [tab, setTab]               = useState<'directory' | 'resigned'>(
@@ -478,7 +481,7 @@ export default function Employees() {
                         <button onClick={() => navigate(`/employees/${e.id}`)} className="btn-secondary" style={{ padding: '4px 10px', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}>
                           <Eye size={11} /> View
                         </button>
-                        {isAdmin && (
+                        {canDeleteEmp && (
                           <button
                             onClick={() => { if (window.confirm(`Delete ${e.name}'s record permanently?`)) deleteEmployee(e.id); }}
                             style={{ padding: '4px 8px', fontSize: 11, background: 'rgba(239,68,68,0.15)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: 6, color: '#ef4444', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
@@ -558,12 +561,12 @@ export default function Employees() {
                           <button onClick={() => { setResignedDetailTab('overview'); setSelectedResignedId(e.id); }} className="btn-secondary" style={{ padding: '4px 10px', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}>
                             <Eye size={11} /> Details
                           </button>
-                          <button
+                          {canDeleteEmp && <button
                             onClick={() => { if (window.confirm(`Delete ${e.name}'s record permanently?`)) handleDeleteResigned(e.id); }}
                             style={{ padding: '4px 8px', fontSize: 11, background: 'rgba(239,68,68,0.15)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: 6, color: '#ef4444', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
                           >
                             <Trash2 size={11} />
-                          </button>
+                          </button>}
                         </div>
                       </td>
                     </tr>
@@ -634,7 +637,7 @@ export default function Employees() {
                       style={{ padding: '6px 12px', fontSize: 12, background: 'rgba(59,130,246,0.15)', border: '1px solid rgba(59,130,246,0.3)', borderRadius: 7, color: '#60a5fa', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                       <Eye size={13} /> Full Profile
                     </button>}
-                    {!resEdit && isAdmin && <button onClick={() => { if (window.confirm(`Delete ${selectedResigned.name}'s record permanently?`)) handleDeleteResigned(selectedResigned.id); }}
+                    {!resEdit && canDeleteEmp && <button onClick={() => { if (window.confirm(`Delete ${selectedResigned.name}'s record permanently?`)) handleDeleteResigned(selectedResigned.id); }}
                       style={{ padding: '6px 12px', fontSize: 12, background: 'rgba(239,68,68,0.15)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: 7, color: '#ef4444', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                       <Trash2 size={13} /> Delete
                     </button>}

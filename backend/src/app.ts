@@ -4,7 +4,7 @@ import helmet from 'helmet';
 import mongoSanitize from 'express-mongo-sanitize';
 import compression from 'compression';
 import authRoutes from './routes/auth';
-import { authenticate, authorize, readOnlyForGuests, engineerWriteScope } from './middleware/auth';
+import { authenticate, authorize, readOnlyForGuests, engineerWriteScope, moduleAccess } from './middleware/auth';
 import { recordActivity } from './middleware/activityLog';
 import activityLogRoutes from './routes/activityLog';
 import breakdownRoutes from './routes/breakdowns';
@@ -65,7 +65,7 @@ app.use('/api/auth', express.json({ limit: '4kb' }), authRoutes);
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 // ── Everything below requires a valid login; guests are read-only ──
-app.use('/api', authenticate, readOnlyForGuests, engineerWriteScope, recordActivity);   // every change is written to the activity log
+app.use('/api', authenticate, moduleAccess, readOnlyForGuests, engineerWriteScope, recordActivity);   // every change is written to the activity log
 app.use('/api/activity-log', authorize('manager', 'deputy_manager'), activityLogRoutes);
 app.use('/api/system', authorize('manager', 'deputy_manager'), systemRoutes);   // database usage
 app.use('/api/breakdowns',breakdownRoutes);

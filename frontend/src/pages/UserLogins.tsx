@@ -4,10 +4,11 @@ import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { useEmployees } from '../context/EmployeeContext';
 import { byHierarchy } from '../utils/designationRank';
+import { AccessModal, AccessMatrix, type AccessGrant } from '../components/system/AccessEditor';
 
 // Login management (Manager / Deputy Manager): one login per team member — create, edit, reset password, hold, delete.
 
-interface Login { id: string; name: string; loginId: string; role: string; department: string; employeeId: string; shift: string; phone: string; isActive: boolean; holdReason: string; mustChangePassword: boolean; lastLoginAt: string | null; createdAt: string | null; }
+interface Login { id: string; name: string; loginId: string; role: string; department: string; employeeId: string; shift: string; phone: string; isActive: boolean; holdReason: string; mustChangePassword: boolean; lastLoginAt: string | null; createdAt: string | null; isSuperAdmin?: boolean; access?: AccessGrant[]; activeAccess?: number; }
 const ROLES: [string, string, string][] = [
   ['guest', 'User', 'view everything, raise own requests (PPE, self-audit)'],
   ['shift_engineer', 'Engineer', 'work in the engineer modules (jobs, tools, spares, MR…)'],
@@ -35,6 +36,8 @@ export default function UserLogins() {
   const [form, setForm] = useState<(typeof BLANK & { id?: string }) | null>(null);
   const [pw, setPw] = useState<{ u: Login; password: string; created: boolean } | null>(null);
   const [hold, setHold] = useState<{ u: Login; reason: string } | null>(null);
+  const [accessOf, setAccessOf] = useState<Login | null>(null);
+  const [view, setView] = useState<'logins' | 'matrix'>('logins');
 
   const load = async () => { setLoading(true); setError(''); try { setList(await apiFetch('/api/users')); } catch (e: any) { setError(e?.message || 'Could not load logins'); } finally { setLoading(false); } };
   useEffect(() => { load(); }, []);
@@ -43,7 +46,8 @@ export default function UserLogins() {
   const empOf = (u: Login) => staff.find(e => e.empId === u.employeeId) || employees.find(e => e.empId === u.employeeId) || staff.find(e => nk(e.name) === nk(u.name));
   const phoneOf = (e: any) => e ? ([e.uaePhone, e.companyPhone, e.indiaPhone].find((v: any) => v && !BLANKV.test(String(v).trim())) || '') : '';
   const self = (u: Login) => u.loginId === (user?.email || '').toLowerCase();
-  const mayTouch = (u: Login) => isMgr || u.role !== 'manager';
+  // the Super Admin login can only be changed by the Super Admin
+  const mayTouch = (u: Login) => u.isSuperAdmin ? !!user?.isSuperAdmin : (isMgr || u.role !== 'manager');
 
   const without = useMemo(() => staff.filter(e => !list.some(u => u.employeeId === e.empId || nk(u.name) === nk(e.name))), [staff, list]);
   const shown = useMemo(() => { const t = q.trim().toLowerCase(); return list.filter(u => !t || `${u.name} ${u.loginId} ${u.employeeId} ${roleName(u.role)} ${empOf(u)?.designation || ''}`.toLowerCase().includes(t)); }, [list, q, staff]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -86,7 +90,7 @@ export default function UserLogins() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div className="glass-card" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <div style={{ width: 42, height: 42, borderRadius: 12, background: '#EEF2FF', color: '#4F46E5', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><KeyRound size={22}/></div>
-        <div><div style={{ fontSize: 17, fontWeight: 800, color: '#1E293B' }}>User Logins</div><div style={{ fontSize: 12, color: '#64748B' }}>One login per team member · create · reset password · hold · delete — Manager &amp; Deputy Manager only</div></div>
+        <div><div style={{ fontSize: 17, fontWeight: 800, color: '#1E293B' }}>User Logins</div><div style={{ fontSize: 12, color: '#64748B' }}>One login per team member · create · reset password · hold · delete · module access{user?.isSuperAdmin ? ' (you are the Super Admin)' : ' (set by the Super Admin)'} — Manager &amp; Deputy Manager only</div></div>
         <button className="btn-primary" onClick={() => openNew()} style={{ marginLeft: 'auto', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><UserPlus size={14}/> Add login</button>
       </div>
 
@@ -106,10 +110,13 @@ export default function UserLogins() {
       )}
 
       <div className="glass-card" style={{ padding: 0, overflow: 'auto' }}>
-        <div style={{ display: 'flex', alignItems: 'center', padding: '10px 16px', borderBottom: '1px solid #E5E7EB' }}>
+        <div style={{ display: 'flex', alignItems: 'center', padding: '10px 16px', borderBottom: '1px solid #E5E7EB', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 3, background: '#F1F5F9', padding: 3, borderRadius: 8 }}>
+            {([['logins', 'Logins'], ['matrix', 'Access matrix']] as const).map(([k, t]) => <button key={k} onClick={() => setView(k)} style={{ padding: '5px 12px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 700, background: view === k ? '#fff' : 'transparent', color: view === k ? '#1E293B' : '#64748B' }}>{t}</button>)}
+          </div>
           <div style={{ position: 'relative', marginLeft: 'auto', minWidth: 260 }}><Search size={13} style={{ position: 'absolute', left: 10, top: 10, color: '#94A3B8' }}/><input value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, login ID, emp ID…" style={{ ...inp, height: 34, padding: '0 10px 0 28px' }}/></div>
         </div>
-        {loading ? <div style={{ padding: 30, textAlign: 'center', color: '#64748B' }}>Loading…</div> : error ? <div style={{ padding: 30, textAlign: 'center', color: '#B91C1C' }}>{error}</div> : (
+        {loading ? <div style={{ padding: 30, textAlign: 'center', color: '#64748B' }}>Loading…</div> : error ? <div style={{ padding: 30, textAlign: 'center', color: '#B91C1C' }}>{error}</div> : view === 'matrix' ? <AccessMatrix users={shown} onOpen={u => setAccessOf(u as Login)}/> : (
           <table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: 1000 }}>
             <thead><tr><th>Name</th><th>Login ID</th><th>Emp ID</th><th>Role</th><th>Status</th><th>Last login</th><th>Actions</th></tr></thead>
             <tbody>
@@ -118,18 +125,21 @@ export default function UserLogins() {
                   <td><div style={{ fontWeight: 700, color: '#1E293B' }}>{u.name}{self(u) && <span style={{ color: '#7C3AED', fontWeight: 600 }}> (you)</span>}</div><div style={{ fontSize: 11, color: '#94A3B8' }}>{e?.designation || u.department}</div></td>
                   <td style={{ fontFamily: 'monospace', color: '#334155' }}>{u.loginId}</td>
                   <td>{u.employeeId}</td>
-                  <td><span style={{ display: 'inline-block', padding: '2px 9px', borderRadius: 10, fontSize: 11, fontWeight: 700, background: ROLE_C[u.role]?.[0], color: ROLE_C[u.role]?.[1] }}>{roleName(u.role)}</span></td>
+                  <td><span style={{ display: 'inline-block', padding: '2px 9px', borderRadius: 10, fontSize: 11, fontWeight: 700, background: ROLE_C[u.role]?.[0], color: ROLE_C[u.role]?.[1] }}>{roleName(u.role)}</span>
+                    {u.isSuperAdmin && <div style={{ marginTop: 3 }}><span style={{ display: 'inline-block', padding: '1px 8px', borderRadius: 10, fontSize: 10.5, fontWeight: 800, background: '#1E1B4B', color: '#fff' }}>★ Super Admin</span></div>}
+                    {!!u.activeAccess && <div style={{ marginTop: 3 }}><button onClick={() => setAccessOf(u)} title="Module access set for this login" style={{ ...btn('#F5F3FF', '#C4B5FD', '#6D28D9'), padding: '1px 7px', fontSize: 10.5 }}><ShieldCheck size={10}/> Custom access · {u.activeAccess}</button></div>}</td>
                   <td>{u.isActive ? <span style={{ color: '#15803D', fontWeight: 700 }}>Active</span> : <><span style={{ color: '#B45309', fontWeight: 700 }}>On hold</span><div style={{ fontSize: 11, color: '#94A3B8' }}>{u.holdReason}</div></>}
                     {u.mustChangePassword && <div style={{ fontSize: 10, color: '#64748B' }}>temporary password — not changed yet</div>}</td>
                   <td style={{ color: u.lastLoginAt ? '#334155' : '#94A3B8' }}>{u.lastLoginAt ? fmtDT(u.lastLoginAt) : 'never'}</td>
                   <td><div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                    {!u.isSuperAdmin && <button onClick={() => setAccessOf(u)} title={user?.isSuperAdmin ? 'Set module access' : 'View module access'} style={btn('#F5F3FF', '#C4B5FD', '#6D28D9')}><ShieldCheck size={11}/> Access</button>}
                     {touch ? <>
                       <button onClick={() => setForm({ ...BLANK, id: u.id, name: u.name, loginId: u.loginId, employeeId: u.employeeId, role: u.role, department: u.department, phone: u.phone, shift: u.shift })} style={btn('#fff', '#E2E8F0', '#334155')}><Edit2 size={11}/> Edit</button>
                       <button onClick={() => reset(u)} style={btn('#EEF2FF', '#C7D2FE', '#3730A3')}><KeyRound size={11}/> Reset password</button>
                       {!self(u) && (u.isActive ? <button onClick={() => setHold({ u, reason: '' })} style={btn('#FFFBEB', '#FCD34D', '#B45309')}><PauseCircle size={11}/> Hold</button>
                         : <button onClick={() => activate(u)} style={btn('#F0FDF4', '#86EFAC', '#15803D')}><PlayCircle size={11}/> Activate</button>)}
                       {!self(u) && <button title="Delete login" onClick={() => del(u)} style={{ ...btn('#fff', '#FECACA', '#DC2626'), padding: '4px 7px' }}><Trash2 size={11}/></button>}
-                    </> : <span style={{ fontSize: 11, color: '#94A3B8' }}><ShieldCheck size={11}/> Manager login — only the Manager can change it</span>}
+                    </> : <span style={{ fontSize: 11, color: '#94A3B8' }}><ShieldCheck size={11}/> {u.isSuperAdmin ? 'Super Admin — only the Super Admin can change it' : 'Manager login — only the Manager can change it'}</span>}
                   </div></td>
                 </tr>); })}
               {shown.length === 0 && <tr><td colSpan={7} style={{ padding: 28, textAlign: 'center', color: '#94A3B8' }}>No logins.</td></tr>}
@@ -176,6 +186,7 @@ export default function UserLogins() {
         <button className="btn-secondary" onClick={() => setPw(null)} style={{ fontSize: 13 }}>Done</button>
       </>)}
 
+      {accessOf && <AccessModal u={accessOf} canEdit={!!user?.isSuperAdmin} onClose={() => setAccessOf(null)} onSaved={x => { replace(x); setAccessOf(null); }}/>}
       {hold && modal(() => setHold(null), 440, `Put ${hold.u.name} on hold`, (
         <label><span style={lbl}>Reason *</span><input style={inp} autoFocus value={hold.reason} onChange={e => setHold(h => h && { ...h, reason: e.target.value })} placeholder="e.g. Annual leave till 15 Jan / Resigned"/>
           <div style={{ fontSize: 11, color: '#94A3B8', marginTop: 4 }}>They are logged out within a minute and cannot log in until you activate the login again.</div></label>

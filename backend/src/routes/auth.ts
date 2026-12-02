@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import User, { IUser } from '../models/User';
 import { authenticate, authorize, jwtSecret } from '../middleware/auth';
 import { logActivity } from '../middleware/activityLog';
+import { activeGrants } from '../config/modules';
 
 const router = Router();
 const JWT_EXPIRES = '12h';
@@ -13,6 +14,9 @@ const publicUser = (u: IUser) => ({
   id: String(u._id), name: u.name, email: u.email, role: u.role,
   department: u.department, employeeId: u.employeeId, shift: u.shift, phone: u.phone,
   mustChangePassword: !!u.mustChangePassword,
+  isSuperAdmin: !!(u as any).isSuperAdmin,
+  // per-login module access that is in force now (the app shows / hides pages and buttons with it)
+  access: activeGrants((u as any).access).map(g => ({ module: g.module, level: Number(g.level) || 0, until: g.until || null })),
 });
 
 // ── Simple brute-force protection: 10 failed logins per IP+email per 15 min ──

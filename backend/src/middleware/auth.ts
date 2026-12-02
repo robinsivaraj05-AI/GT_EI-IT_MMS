@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
+import { moduleOfApi, levelFor, activeGrants, LEVELS, roleDefault, type Grant } from '../config/modules';
 
 interface JwtPayload { id: string; role: string; iat?: number; v?: number; }
 
@@ -67,6 +68,7 @@ export function readOnlyForGuests(req: Request, res: Response, next: NextFunctio
   const user = (req as any).user;
   // exception: any login may submit the self-audit of the tools issued to them (the route checks it is their own)
   const ownToolAudit = req.method === 'POST' && (req.path === '/tool-self-audits' || req.path === '/ppe/individual');
+  if ((req as any).accessGranted) return next();   // allowed by the Super Admin's per-login access
   if (user?.role === 'guest' && !ownToolAudit && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
     return res.status(403).json({ message: 'Guest accounts are read-only.' });
   }
@@ -98,8 +100,49 @@ const ENGINEER_WRITE_PREFIXES = [
 ];
 export function engineerWriteScope(req: Request, res: Response, next: NextFunction) {
   const user = (req as any).user;
-  if (user?.role !== 'shift_engineer' || ['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  if ((req as any).accessGranted || user?.role !== 'shift_engineer' || ['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
   const allowed = ENGINEER_WRITE_PREFIXES.some(p => req.path === p || req.path.startsWith(p + '/'));
   if (!allowed) return res.status(403).json({ message: 'Engineers can view this, but not change it.' });
+  next();
+}
+
+// ── Per-login module access (set by the Super Admin) ──────────────────────────
+// Runs before the role rules. When a login has its own level for the module of the request:
+//  • lower than needed → refused (also for Manager / Deputy, except the Super Admin);
+//  • enough → allowed, and from "Edit" up the request runs with Deputy Manager rights inside that module,
+//    so the module's own approve / change checks pass. Without a per-login level the role rules apply as before.
+const accessCache = new Map<string, { grants: Grant[]; superAdmin: boolean; at: number }>();
+export const forgetUserAccess = (id: string) => accessCache.delete(String(id));
+async function accessOf(id: string) {
+  const c = accessCache.get(id);
+  if (c && Date.now() - c.at < 30000) return c;
+  let v = { grants: [] as Grant[], superAdmin: false, at: Date.now() };
+  try {
+    const { default: User } = await import('../models/User');
+    const u: any = await User.findById(id);
+    if (u) v = { grants: u.access || [], superAdmin: !!u.isSuperAdmin, at: Date.now() };
+  } catch { /* database hiccup — fall back to the role rules */ }
+  accessCache.set(id, v);
+  return v;
+}
+export async function moduleAccess(req: Request, res: Response, next: NextFunction) {
+  const user = (req as any).user;
+  const mod = moduleOfApi(req.path);
+  if (!user?.id || !mod) return next();
+  const need = levelFor(req.method, req.path);
+  if (need <= 1) return next();                        // reading: page visibility is handled in the app
+  const a = await accessOf(String(user.id));
+  if (a.superAdmin) return next();
+  const g = activeGrants(a.grants).find(x => x.module === mod.key);
+  if (!g) return next();                               // no per-login level → role rules
+  const have = Number(g.level) || 0;
+  if (have < need) {
+    return res.status(403).json({ message: `Your access to ${mod.label} is "${LEVELS[have] || 'No access'}" — this needs "${LEVELS[need]}". Ask the Super Admin.` });
+  }
+  (req as any).accessGranted = mod.key;                // skip the role write rules for this request
+  if (have >= 3 && !['manager', 'deputy_manager'].includes(user.role)) {
+    (req as any).user = { ...user, role: 'deputy_manager', baseRole: user.role, grantedModule: mod.key };
+  }
+  if (roleDefault(user.role, mod.key) > have) (req as any).accessRestricted = mod.key;
   next();
 }

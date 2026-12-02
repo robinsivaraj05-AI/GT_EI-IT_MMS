@@ -15,11 +15,15 @@ export const REMOVED_DEFAULT_LOGINS = ['manager@mms.com', 'deputy@mms.com', 'shi
 
 export async function seedUsers() {
   try {
-    if (await User.exists({ email: SUPER_ADMIN.email })) return;
+    const existing: any = await User.findOne({ email: SUPER_ADMIN.email });
+    if (existing) {
+      if (!existing.isSuperAdmin) { existing.isSuperAdmin = true; await existing.save(); }   // logins created before the flag existed
+      return;
+    }
     const fromEnv = (process.env.SUPERADMIN_PASSWORD || '').trim();
     const password = fromEnv.length >= 8 ? fromEnv : crypto.randomBytes(12).toString('base64url');
     const sameId = await User.exists({ employeeId: SUPER_ADMIN.employeeId });
-    await User.create({ ...SUPER_ADMIN, employeeId: sameId ? `SA-${Date.now()}` : SUPER_ADMIN.employeeId, password, mustChangePassword: true });
+    await User.create({ ...SUPER_ADMIN, employeeId: sameId ? `SA-${Date.now()}` : SUPER_ADMIN.employeeId, password, mustChangePassword: true, isSuperAdmin: true });
     console.log(`👤 Created super admin login ${SUPER_ADMIN.email}`
       + (fromEnv.length >= 8 ? ' with the password from SUPERADMIN_PASSWORD' : ` — one-time password: ${password} (set SUPERADMIN_PASSWORD to choose it; change it after the first sign-in)`));
     // The super admin exists now → remove the old demo logins permanently (only this once)

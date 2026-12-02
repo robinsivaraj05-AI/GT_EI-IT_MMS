@@ -13,6 +13,10 @@ export interface User {
   dateOfJoining?: string;
   /** account still uses its initial password */
   mustChangePassword?: boolean;
+  /** Super Admin: sets the module access of every login */
+  isSuperAdmin?: boolean;
+  /** per-login module access in force (set by the Super Admin) */
+  access?: { module: string; level: number; until?: string | null }[];
 }
 
 export interface Machine {
