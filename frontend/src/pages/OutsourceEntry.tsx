@@ -609,9 +609,9 @@ export default function OutsourceEntry() {
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
-                <tr style={{ background: '#1e293b' }}>
+                <tr style={{ background: '#F1F5F9', borderBottom: '1px solid #E2E8F0' }}>
                   {['Date','Contract','PO No.','Workers','Designation(s)','Work Type','Persons','Cost Type','Total Cost','Status',''].map(h => (
-                    <th key={h} style={{ padding: '11px 12px', textAlign: 'left', fontSize: 11, fontWeight: 700, color: '#1e293b', textTransform: 'uppercase', letterSpacing: 0.7, whiteSpace: 'nowrap' }}>{h}</th>
+                    <th key={h} style={{ padding: '11px 12px', textAlign: 'left', fontSize: 11, fontWeight: 700, color: '#475569', textTransform: 'uppercase', letterSpacing: 0.7, whiteSpace: 'nowrap' }}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -622,14 +622,14 @@ export default function OutsourceEntry() {
                     <>
                       {/* Month header row */}
                       <tr key={`hdr-${group.key}`} onClick={() => toggleMonth(group.key)}
-                        style={{ background: 'linear-gradient(90deg,#064e3b 0%,#065f46 50%,#0d9488 100%)', cursor: 'pointer', userSelect: 'none' }}>
-                        <td colSpan={11} style={{ padding: '10px 16px' }}>
+                        style={{ background: '#F0FDFA', borderBottom: '1px solid #CCFBF1', cursor: 'pointer', userSelect: 'none' }}>
+                        <td colSpan={11} style={{ padding: '10px 16px', boxShadow: 'inset 4px 0 0 #0D9488' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                            <span style={{ fontSize: 14, color: 'rgba(255,255,255,0.7)', minWidth: 14 }}>{expanded ? '▾' : '▸'}</span>
-                            <span style={{ fontSize: 13, fontWeight: 700, color: '#fff', minWidth: 140, letterSpacing: 0.3 }}>{group.label}</span>
-                            <span style={{ fontSize: 11, color: '#6ee7b7', background: 'rgba(255,255,255,0.15)', padding: '2px 9px', borderRadius: 10 }}>{group.entries.length} entr{group.entries.length === 1 ? 'y' : 'ies'}</span>
-                            <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.6)' }}>{group.totalWorkers} workers</span>
-                            <span style={{ marginLeft: 'auto', fontSize: 13, fontWeight: 800, color: '#fff' }}>AED {group.totalCost.toLocaleString('en-AE')}</span>
+                            <span style={{ fontSize: 14, color: '#134E4A', minWidth: 14 }}>{expanded ? '▾' : '▸'}</span>
+                            <span style={{ fontSize: 13, fontWeight: 800, color: '#134E4A', minWidth: 140, letterSpacing: 0.3 }}>{group.label}</span>
+                            <span style={{ fontSize: 11, color: '#0F766E', fontWeight: 700, background: '#CCFBF1', padding: '2px 9px', borderRadius: 10 }}>{group.entries.length} entr{group.entries.length === 1 ? 'y' : 'ies'}</span>
+                            <span style={{ fontSize: 11, color: '#475569' }}>{group.totalWorkers} workers</span>
+                            <span style={{ marginLeft: 'auto', fontSize: 13, fontWeight: 800, color: '#0F766E' }}>AED {group.totalCost.toLocaleString('en-AE')}</span>
                           </div>
                         </td>
                       </tr>
