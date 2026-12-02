@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Zap, Plus, Trash2, RotateCcw, Save, AlertTriangle, CheckCircle2, Power, Settings2, Activity, FileText, Share2, ClipboardList, FolderOpen } from 'lucide-react';
 import jsPDF from 'jspdf';
 import { COMPANY_NAME } from '../config/dept';
+import { useIsMobile } from '../hooks/useIsMobile';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { compsOf, defaultHvComps, type Comp } from '../utils/electricalBom';
@@ -92,6 +93,8 @@ interface SldProps {
   lv?: Record<string, LvTrLoad>; onFrom?: (i: Incomer, text: string) => void;
 }
 function Sld({ cfg, st, failed, closed, shed, inc, fdr, onIncomer, onCoupler, onFeeder, onPrio, lv, onFrom }: SldProps) {
+  // Phones: the diagram is stacked — each bus with its incomer, bus bar and feeders (2 per row), couplers in between
+  const m = useIsMobile();
   const [fromEdit, setFromEdit] = useState<{ i: Incomer; text: string } | null>(null);
   // LV load by priority (estimated kW, from the LV load card) under a feeder: stacked bar + one row per priority; falls back to the HV feeder priority
   const PR_COL: Record<Prio, string> = { Critical: '#DC2626', Essential: '#2563EB', 'Non-essential': '#64748B' };
@@ -117,31 +120,32 @@ function Sld({ cfg, st, failed, closed, shed, inc, fdr, onIncomer, onCoupler, on
   const busColor = (b: string) => { const g = st?.busGroup[b]; return !st ? '#2563EB' : g?.status === 'dead' ? '#DC2626' : g?.status === 'parallel' ? '#9333EA' : '#16A34A'; };
   return (
     <div style={{ overflowX: 'auto' }}>
-      <div style={{ display: 'grid', gridTemplateColumns: cols, minWidth: 980, alignItems: 'stretch' }}>
+      <div style={m ? { display: 'flex', flexDirection: 'column', gap: 4 } : { display: 'grid', gridTemplateColumns: cols, minWidth: 980, alignItems: 'stretch' }}>
         {cfg.buses.map((b, bi) => {
           const incs = cfg.incomers.filter(i => i.bus === b.id), feeders = cfg.feeders.filter(f => f.bus === b.id), g = st?.busGroup[b.id];
           const cpl = bi ? cfg.couplers.find(c => c.between.includes(cfg.buses[bi - 1].id) && c.between.includes(b.id)) : undefined;
           return [
-            bi > 0 && <div key={'c' + b.id} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-              <div style={{ height: incRowH + 14 }}/>
+            bi > 0 && <div key={'c' + b.id} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', ...(m ? { padding: '6px 0' } : {}) }}>
+              {m ? <div style={{ width: 0, height: 12, borderLeft: '2px dashed #94A3B8' }}/> : <div style={{ height: incRowH + 14 }}/>}
               {cpl ? <button onClick={() => onCoupler?.(cpl)} disabled={!onCoupler} title={onCoupler ? 'Click to open / close' : ''}
-                style={{ marginTop: -14, width: 66, padding: '4px 2px', borderRadius: 8, border: `2px solid ${closed.has(cpl.id) ? '#16A34A' : '#94A3B8'}`, background: closed.has(cpl.id) ? '#DCFCE7' : '#fff', cursor: onCoupler ? 'pointer' : 'default', zIndex: 1 }}>
+                style={{ marginTop: m ? 0 : -14, width: m ? 140 : 66, padding: '4px 2px', borderRadius: 8, border: `2px solid ${closed.has(cpl.id) ? '#16A34A' : '#94A3B8'}`, background: closed.has(cpl.id) ? '#DCFCE7' : '#fff', cursor: onCoupler ? 'pointer' : 'default', zIndex: 1 }}>
                 <div style={{ fontSize: 11, fontWeight: 800, color: '#1E293B' }}>{cpl.id}</div>
                 <div style={{ fontSize: 9, color: '#64748B' }}>Bus coupler</div>
                 <div style={{ fontSize: 10, fontWeight: 800, color: closed.has(cpl.id) ? '#15803D' : '#64748B' }}>{closed.has(cpl.id) ? '● CLOSED' : '○ OPEN'}</div>
                 {st?.flows[cpl.id] !== undefined && <div style={{ fontSize: 9, color: '#15803D', fontWeight: 700 }}>{n0(st.flows[cpl.id])} kW</div>}
               </button> : <div/>}
+              {m && <div style={{ width: 0, height: 12, borderLeft: '2px dashed #94A3B8' }}/>}
             </div>,
             <div key={b.id} style={{ display: 'flex', flexDirection: 'column' }}>
-              <div style={{ display: 'flex', justifyContent: 'center', gap: 8, height: incRowH }}>
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 8, height: m ? 'auto' : incRowH, flexWrap: m ? 'wrap' : 'nowrap' }}>
                 {incs.map(i => { const v = inc(i), down = failed?.has(i.id), pc = v.a !== undefined ? v.a / (i.capacityA || 1) * 100 : undefined; return (
-                  <div key={i.id} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                  <div key={i.id} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: m ? '100%' : undefined, maxWidth: m ? 360 : undefined }}>
                   <div role={onFrom ? 'button' : undefined} onClick={onFrom ? () => setFromEdit({ i, text: i.from || '' }) : undefined} title={onFrom ? 'Click to enter where this incomer comes from' : i.from || ''}
-                    style={{ width: 168, boxSizing: 'border-box', height: fromH, overflow: 'hidden', whiteSpace: 'normal', overflowWrap: 'anywhere', fontSize: 10, lineHeight: '13px', padding: '4px 7px', borderRadius: 6, border: i.from ? '1.5px solid #DC2626' : '1px dashed #CBD5E1', background: i.from ? '#FEF2F2' : '#fff', color: i.from ? '#B91C1C' : '#94A3B8', fontWeight: i.from ? 800 : 500, cursor: onFrom ? 'pointer' : 'default' }}>
+                    style={{ width: m ? '100%' : 168, boxSizing: 'border-box', height: m ? 'auto' : fromH, overflow: 'hidden', whiteSpace: 'normal', overflowWrap: 'anywhere', fontSize: 10, lineHeight: '13px', padding: '4px 7px', borderRadius: 6, border: i.from ? '1.5px solid #DC2626' : '1px dashed #CBD5E1', background: i.from ? '#FEF2F2' : '#fff', color: i.from ? '#B91C1C' : '#94A3B8', fontWeight: i.from ? 800 : 500, cursor: onFrom ? 'pointer' : 'default' }}>
                     <span style={{ fontWeight: 800 }}>From:</span> {i.from || (onFrom ? 'click to enter…' : '—')}</div>
                   <div style={{ width: 2, height: 6, background: '#334155' }}/>
                   <button key={i.id} onClick={() => onIncomer?.(i)} disabled={!onIncomer} title={onIncomer ? 'Click to mark failed / restore' : ''}
-                    style={{ width: 168, borderRadius: 10, border: `2px solid ${down ? '#DC2626' : '#0EA5E9'}`, background: down ? '#FEF2F2' : '#F0F9FF', padding: '6px 8px', textAlign: 'left', cursor: onIncomer ? 'pointer' : 'default' }}>
+                    style={{ width: m ? '100%' : 168, borderRadius: 10, border: `2px solid ${down ? '#DC2626' : '#0EA5E9'}`, background: down ? '#FEF2F2' : '#F0F9FF', padding: '6px 8px', textAlign: 'left', cursor: onIncomer ? 'pointer' : 'default' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><span style={{ fontSize: 12, fontWeight: 800, color: '#0C4A6E' }}>{i.code} · {i.name}</span>{down ? <span style={{ fontSize: 9, fontWeight: 800, color: '#DC2626' }}>✕ FAILED</span> : <Power size={12} color="#16A34A"/>}</div>
                     <div style={{ fontSize: 9, color: '#64748B' }}>{i.rmu} · CT {i.ctRatio}</div>
                     <div style={{ fontSize: 15, fontWeight: 800, color: down ? '#DC2626' : '#0F172A', marginTop: 2 }}>{down ? '0 kW' : v.kw !== undefined ? `${n0(v.kw)} kW` : '—'}</div>
@@ -149,14 +153,15 @@ function Sld({ cfg, st, failed, closed, shed, inc, fdr, onIncomer, onCoupler, on
                   </button></div>); })}
               </div>
               <div style={{ width: 2, height: 14, background: '#334155', margin: '0 auto' }}/>
-              <div style={{ height: 8, borderRadius: 4, background: busColor(b.id), margin: bi === 0 ? '0 0 0 8px' : bi === cfg.buses.length - 1 ? '0 8px 0 0' : 0 }}/>
+              <div style={{ height: 8, borderRadius: 4, background: busColor(b.id), margin: m ? '0 4px' : bi === 0 ? '0 0 0 8px' : bi === cfg.buses.length - 1 ? '0 8px 0 0' : 0 }}/>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, padding: '3px 8px', color: '#334155' }}>
                 <b>{b.name} · {cfg.voltageKv} kV · {b.ratingA} A</b>
                 {g && <span style={{ fontWeight: 800, color: busColor(b.id) }}>{g.status === 'dead' ? 'DE-ENERGISED' : g.status === 'parallel' ? 'PARALLEL – NOT ALLOWED' : `fed by ${g.fedBy!.code}`}</span>}
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.max(1, feeders.length)}, 1fr)`, gap: 6, padding: '0 6px' }}>
+              {/* phones: 2 feeders per row (flex wrap — the global mobile CSS turns every inline grid into one column) */}
+              <div style={m ? { display: 'flex', flexWrap: 'wrap', gap: 6, padding: '0 2px' } : { display: 'grid', gridTemplateColumns: `repeat(${Math.max(1, feeders.length)}, 1fr)`, gap: 6, padding: '0 6px' }}>
                 {feeders.map(f => { const v = fdr(f), off = shed?.has(f.code) || (g && g.status !== 'ok'), trPct = v.kw !== undefined && f.kva ? v.kw / cfg.pf / f.kva * 100 : undefined; return (
-                  <div key={f.code} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                  <div key={f.code} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', ...(m ? { width: 'calc(50% - 3px)', minWidth: 0 } : {}) }}>
                     <div style={{ width: 2, height: 16, background: off ? '#CBD5E1' : '#334155' }}/>
                     <button onClick={() => onFeeder?.(f)} disabled={!onFeeder} title={onFeeder ? (shed?.has(f.code) ? 'Click to restore this feeder' : 'Click to shed (trip) this feeder') : ''}
                       style={{ width: '100%', minWidth: 0, borderRadius: 8, border: `1.5px solid ${f.spare ? '#CBD5E1' : off ? '#FCA5A5' : '#CBD5E1'}`, background: shed?.has(f.code) ? '#FEF2F2' : f.spare ? '#F8FAFC' : '#fff', padding: '5px 5px', cursor: onFeeder ? 'pointer' : 'default', textAlign: 'center', opacity: f.spare ? 0.7 : 1 }}>
