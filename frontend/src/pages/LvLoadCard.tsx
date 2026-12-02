@@ -1,3 +1,4 @@
+import { useIsMobile } from '../hooks/useIsMobile';
 import { useEffect, useMemo, useState } from 'react';
 import { Zap, Plus, Trash2, RotateCcw, Save, AlertTriangle, CheckCircle2, Settings2, Activity, Fuel, Building2 } from 'lucide-react';
 import { apiFetch } from '../utils/api';
@@ -68,25 +69,27 @@ function LvSld({ p, st, on, closed, shed, inc, fdr, onIncomer, onCoupler, onFeed
 }) {
   const w = (s: Section) => Math.max(2, p.feeders.filter(f => f.section === s.id).length + 0.5);
   const cols = p.sections.flatMap((s, i) => i ? ['84px', `${w(s)}fr`] : [`${w(s)}fr`]).join(' ');
+  // Phones: stacked — each section with its incomers, bus bar and feeders (2 per row), couplers in between
+  const m = useIsMobile();
   const busC = (s: string) => { const g = st?.secGroup[s]; return !st ? '#2563EB' : g?.status === 'dead' ? '#DC2626' : g?.status === 'parallel' ? '#9333EA' : g?.src?.source === 'DG' ? '#D97706' : '#16A34A'; };
   return (
     <div style={{ overflowX: 'auto' }}>
-      <div style={{ display: 'grid', gridTemplateColumns: cols, minWidth: Math.max(700, p.feeders.length * 92 + 120) }}>
+      <div style={m ? { display: 'flex', flexDirection: 'column', gap: 4 } : { display: 'grid', gridTemplateColumns: cols, minWidth: Math.max(700, p.feeders.length * 92 + 120) }}>
         {p.sections.map((s, si) => {
           const incs = p.incomers.filter(i => i.section === s.id), fs = p.feeders.filter(f => f.section === s.id), g = st?.secGroup[s.id];
           const c = si ? p.couplers.find(x => x.between.includes(p.sections[si - 1].id) && x.between.includes(s.id)) : undefined;
           return [
-            si > 0 && <div key={'c' + s.id} style={{ display: 'flex', justifyContent: 'center' }}>
-              {c ? <button onClick={() => onCoupler?.(c)} disabled={!onCoupler} style={{ marginTop: 108, alignSelf: 'flex-start', width: 76, padding: '4px 2px', borderRadius: 8, border: `2px solid ${closed.has(c.id) ? '#16A34A' : '#94A3B8'}`, background: closed.has(c.id) ? '#DCFCE7' : '#fff', cursor: onCoupler ? 'pointer' : 'default' }}>
+            si > 0 && <div key={'c' + s.id} style={{ display: 'flex', justifyContent: 'center', ...(m ? { padding: '6px 0' } : {}) }}>
+              {c ? <button onClick={() => onCoupler?.(c)} disabled={!onCoupler} style={{ marginTop: m ? 0 : 108, alignSelf: 'flex-start', width: m ? 150 : 76, padding: '4px 2px', borderRadius: 8, border: `2px solid ${closed.has(c.id) ? '#16A34A' : '#94A3B8'}`, background: closed.has(c.id) ? '#DCFCE7' : '#fff', cursor: onCoupler ? 'pointer' : 'default' }}>
                 <div style={{ fontSize: 11, fontWeight: 800 }}>{c.id}</div><div style={{ fontSize: 9, color: '#64748B' }}>Bus coupler</div>
                 <div style={{ fontSize: 10, fontWeight: 800, color: closed.has(c.id) ? '#15803D' : '#64748B' }}>{closed.has(c.id) ? '● CLOSED' : '○ OPEN'}</div>
                 <div style={{ fontSize: 8, color: '#94A3B8' }}>normally {c.normally.toLowerCase()}</div></button> : null}
             </div>,
             <div key={s.id} style={{ display: 'flex', flexDirection: 'column' }}>
-              {incomerSlot && si === 0 ? <div style={{ display: 'flex', justifyContent: 'center' }}>{incomerSlot}</div> : <div style={{ display: 'flex', justifyContent: 'center', gap: 8, height: 104 }}>
+              {incomerSlot && si === 0 ? <div style={{ display: 'flex', justifyContent: 'center' }}>{incomerSlot}</div> : <div style={{ display: 'flex', justifyContent: 'center', gap: 8, height: m ? 'auto' : 104, flexWrap: m ? 'wrap' : 'nowrap' }}>
                 {incs.length ? incs.map(i => { const v = inc(i), isOn = on.has(i.id), na = avail && !avail.has(i.id), dg = i.source === 'DG'; return (
                   <button key={i.id} onClick={() => onIncomer?.(i)} disabled={!onIncomer} title={onIncomer ? 'Click: source available / failed' : ''}
-                    style={{ width: 172, borderRadius: 10, border: `2px solid ${na ? '#DC2626' : isOn ? (dg ? '#D97706' : '#0EA5E9') : '#CBD5E1'}`, background: na ? '#FEF2F2' : isOn ? (dg ? '#FFFBEB' : '#F0F9FF') : '#F8FAFC', padding: '6px 8px', textAlign: 'left', cursor: onIncomer ? 'pointer' : 'default' }}>
+                    style={{ width: m ? '100%' : 172, maxWidth: m ? 360 : undefined, borderRadius: 10, border: `2px solid ${na ? '#DC2626' : isOn ? (dg ? '#D97706' : '#0EA5E9') : '#CBD5E1'}`, background: na ? '#FEF2F2' : isOn ? (dg ? '#FFFBEB' : '#F0F9FF') : '#F8FAFC', padding: '6px 8px', textAlign: 'left', cursor: onIncomer ? 'pointer' : 'default' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 4 }}><span style={{ fontSize: 12, fontWeight: 800, color: dg ? '#92400E' : '#0C4A6E' }}>{dg ? <Fuel size={11}/> : <Zap size={11}/>} {i.name}</span>
                       <span style={{ fontSize: 9, fontWeight: 800, color: na ? '#DC2626' : isOn ? '#15803D' : '#64748B' }}>{na ? '✕ FAILED' : isOn ? 'ACB ON' : 'ACB OFF'}</span></div>
                     <div style={{ fontSize: 9, color: '#64748B' }}>{dg ? `${p.dgName || 'DG'} ${p.dgKva ? p.dgKva + ' kVA' : '(set kVA)'}` : `${p.transformer}${p.kva ? ` ${p.kva} kVA` : ''}`} · {i.ratingA} A</div>
@@ -100,9 +103,10 @@ function LvSld({ p, st, on, closed, shed, inc, fdr, onIncomer, onCoupler, onFeed
                 <b>{s.name} · {p.volts} V</b>
                 {g && <span style={{ fontWeight: 800, color: busC(s.id) }}>{g.status === 'dead' ? 'DEAD' : g.status === 'parallel' ? 'PARALLEL – NOT ALLOWED' : `on ${g.src!.source === 'DG' ? 'DG' : p.transformer}`}</span>}
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.max(1, fs.length)}, minmax(84px, 1fr))`, gap: 5, padding: '0 4px' }}>
+              {/* phones: 2 feeders per row (flex wrap — the global mobile CSS turns every inline grid into one column) */}
+              <div style={m ? { display: 'flex', flexWrap: 'wrap', gap: 5, padding: '0 2px' } : { display: 'grid', gridTemplateColumns: `repeat(${Math.max(1, fs.length)}, minmax(84px, 1fr))`, gap: 5, padding: '0 4px' }}>
                 {fs.map(f => { const v = fdr(f), sh = shed?.has(f.code), off = sh || (g && g.status !== 'ok'); return (
-                  <div key={f.code} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                  <div key={f.code} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', ...(m ? { width: 'calc(50% - 3px)', minWidth: 0 } : {}) }}>
                     <div style={{ width: 2, height: 14, background: off ? '#CBD5E1' : '#334155' }}/>
                     <button onClick={() => onFeeder?.(f)} disabled={!onFeeder} title={f.name}
                       style={{ width: '100%', borderRadius: 8, border: `1.5px solid ${sh ? '#FCA5A5' : '#CBD5E1'}`, background: sh ? '#FEF2F2' : '#fff', padding: 4, cursor: onFeeder ? 'pointer' : 'default', textAlign: 'center' }}>
