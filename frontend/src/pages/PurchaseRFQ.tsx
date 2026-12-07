@@ -1,6 +1,7 @@
 // @ts-nocheck
 import React, { useState, useCallback, useEffect } from 'react';
-import { Plus, Search, Download, Edit2, Trash2, Eye, X, Printer } from 'lucide-react';
+import { Plus, Search, Download, Edit2, Trash2, Eye, X, Printer, FileText } from 'lucide-react';
+import { downloadRfqPdf } from '../utils/rfqPDF';
 import * as XLSX from 'xlsx';
 import { useEmployees } from '../context/EmployeeContext';
 import { apiFetch } from '../utils/api';
@@ -182,67 +183,57 @@ function printRFQ(rfq: RFQ) {
   const rfqNum = rfq.rfqNo.split('-').pop() || '001';
   const itemRows = (rfq.items || []).map(it => `
     <tr>
-      <td style="text-align:center;">${it.slNo}</td>
-      <td>${it.category}</td>
-      <td>${it.description}</td>
-      <td>${it.make}</td>
-      <td style="text-align:center;">${it.quantity}</td>
-      <td style="text-align:center;">${it.unit}</td>
-      <td>${it.criticalRemarks}</td>
+      <td class="c">${it.slNo}</td>
+      <td>${it.category || ''}</td>
+      <td>${it.description || ''}</td>
+      <td>${it.make || ''}</td>
+      <td class="c">${it.quantity ?? ''}</td>
+      <td class="c">${it.unit || ''}</td>
+      <td>${it.criticalRemarks || ''}</td>
     </tr>`).join('');
 
+  // ONE table with fixed column widths (same as the PDF), so every box lines up
+  const pair = (l: string, v: string, extra = '') => `<tr><td colspan="2" class="lbl">${l}</td><td colspan="5" class="val"${extra}>${v || ''}</td></tr>`;
+  const full = (t: string, cls = '') => `<tr><td colspan="7" class="${cls}">${t}</td></tr>`;
   const html = `<html><head><title>${rfq.rfqNo}</title>
   <style>
-    body { font-family: Arial, sans-serif; font-size: 11pt; color:#000; margin:20px; }
-    table { width:100%; border-collapse:collapse; margin-bottom:4px; }
-    td, th { border:1px solid #000; padding:5px 8px; vertical-align:top; }
-    .hdr { background:#FFD700; text-align:center; font-weight:bold; font-size:15pt; padding:10px; }
-    .lbl { font-weight:bold; width:160px; }
-    .sec-blue { color:#0000CC; font-weight:bold; font-size:12pt; text-decoration:underline; }
-    .sec-red  { color:#CC0000; font-weight:bold; font-size:12pt; }
-    .col-hdr  { background:#C0C0C0; font-weight:bold; text-align:center; }
+    body { font-family: Arial, sans-serif; font-size: 10.5pt; color:#000; margin:0; }
+    table { width:100%; border-collapse:collapse; table-layout:fixed; }
+    td, th { border:1px solid #000; padding:4px 6px; vertical-align:middle; overflow-wrap:break-word; }
+    .hdr { background:#FFD700; text-align:center; font-weight:bold; font-size:15pt; padding:8px; border-width:1.5px; }
+    .lbl { font-weight:bold; }
+    .val { text-align:right; }
+    .sec-blue { color:#0000CC; font-weight:bold; font-size:11.5pt; text-decoration:underline; }
+    .sec-red  { color:#CC0000; font-weight:bold; font-size:11.5pt; }
+    .col-hdr  { background:#C0C0C0; font-weight:bold; text-align:left; font-size:9pt; white-space:nowrap; overflow:hidden; text-overflow:clip; padding:4px 4px; }
+    .c { text-align:center; }
+    .b { font-weight:bold; }
     .note { font-style:italic; }
-    @media print { @page { margin:15mm; } }
+    tr { page-break-inside: avoid; }
+    @media print { @page { size: A4; margin:10mm; } body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
   </style></head><body>
   <table>
-    <tr><td colspan="7" class="hdr">Request for Quotation (RFQ)&nbsp;&nbsp;- ${rfqNum}</td></tr>
-    <tr><td colspan="2" class="lbl">Subject:</td><td colspan="5">${rfq.subject}</td></tr>
-    <tr><td colspan="2" class="lbl">Date:</td><td colspan="5">${fmtDate(rfq.date)}</td></tr>
-    <tr><td colspan="2" class="lbl">From:</td><td colspan="5">${rfq.from}</td></tr>
-    <tr><td colspan="2" class="lbl">Contact Person:</td><td colspan="5">${rfq.contactPerson}</td></tr>
-    <tr><td colspan="2" class="lbl">Email:</td><td colspan="5" style="color:#0000CC;text-decoration:underline;">${rfq.contactEmail}</td></tr>
-    <tr><td colspan="2" class="lbl">Phone:</td><td colspan="5">${rfq.contactPhone}</td></tr>
-  </table>
-  <table>
-    <tr><td colspan="7" class="sec-blue">General Information:</td></tr>
-    <tr><td colspan="2">1 Purpose of the RFQ</td><td colspan="5">${rfq.purposeOfRFQ}</td></tr>
-    <tr><td colspan="2">2 Scope of Work</td><td colspan="5">${rfq.scopeOfWork}</td></tr>
-  </table>
-  <table>
-    <tr><td colspan="7" class="sec-red">Technical Specifications :</td></tr>
-    <tr>
-      <th class="col-hdr" style="width:40px;">Sl. No</th>
-      <th class="col-hdr" style="width:120px;">Category</th>
-      <th class="col-hdr">Item Description</th>
-      <th class="col-hdr" style="width:110px;">Make</th>
-      <th class="col-hdr" style="width:60px;">Quantity</th>
-      <th class="col-hdr" style="width:50px;">Units</th>
-      <th class="col-hdr">Critical Remarks / Details</th>
-    </tr>
+    <colgroup><col style="width:6.8%"><col style="width:13.7%"><col style="width:25.8%"><col style="width:11.1%"><col style="width:8.9%"><col style="width:6.8%"><col style="width:26.8%"></colgroup>
+    ${full(`Request for Quotation (RFQ)&nbsp;&nbsp;- ${rfqNum}`, 'hdr')}
+    ${pair('Subject:', rfq.subject)}
+    ${pair('Date:', fmtDate(rfq.date))}
+    ${pair('From:', rfq.from)}
+    ${pair('Contact Person:', rfq.contactPerson)}
+    ${pair('Email:', rfq.contactEmail, ' style="color:#0000CC;text-decoration:underline;"')}
+    ${pair('Phone:', rfq.contactPhone)}
+    ${full('General Information:', 'sec-blue')}
+    <tr><td colspan="2">1 Purpose of the RFQ</td><td colspan="5" class="val">${rfq.purposeOfRFQ || ''}</td></tr>
+    <tr><td colspan="2">2 Scope of Work</td><td colspan="5" class="val">${rfq.scopeOfWork || ''}</td></tr>
+    ${full('Technical Specifications :', 'sec-red')}
+    <tr><th class="col-hdr">Sl. No</th><th class="col-hdr">Category</th><th class="col-hdr">Item Description</th><th class="col-hdr">Make</th><th class="col-hdr">Quantity</th><th class="col-hdr">Units</th><th class="col-hdr">Critical Remarks / Details</th></tr>
     ${itemRows}
-  </table>
-  <table>
-    <tr><td colspan="7" style="font-weight:bold;">Please provide the following information along with your quotation:</td></tr>
-    ${DEFAULT_REQUIREMENTS.map((r, i) => `<tr><td colspan="7" style="border-color:#ccc;">${i+1}) ${r}</td></tr>`).join('')}
-  </table>
-  <table>
-    <tr><td colspan="7" style="font-weight:bold;">Submission Deadline</td></tr>
-    <tr><td colspan="7" style="border-color:#ccc;">${rfq.submissionDeadline}</td></tr>
-    <tr><td colspan="7" style="border-color:#ccc;" class="note">Note: The purchaser reserves the right to accept or reject any or all quotations without assigning any reason.</td></tr>
-  </table>
-  <table>
-    <tr><td colspan="7" style="font-weight:bold;">Acknowledgment:</td></tr>
-    <tr><td colspan="7" style="border-color:#ccc;">Please confirm receipt of this RFQ and your intent to submit a quotation by end of the working date.</td></tr>
+    ${full('Please provide the following information along with your quotation:', 'b')}
+    ${DEFAULT_REQUIREMENTS.map((r, i) => full(`${i+1}) ${r}`)).join('')}
+    ${full('Submission Deadline', 'b')}
+    ${full(rfq.submissionDeadline || '')}
+    ${full('Note: The purchaser reserves the right to accept or reject any or all quotations without assigning any reason.', 'note')}
+    ${full('Acknowledgment:', 'b')}
+    ${full('Please confirm receipt of this RFQ and your intent to submit a quotation by end of the working date.')}
   </table>
   <script>window.onload=()=>window.print();</script>
   </body></html>`;
@@ -483,6 +474,7 @@ export default function PurchaseRFQ() {
                   <td style={{ position:'sticky', right:0, background:'white', zIndex:1, boxShadow:'-2px 0 6px rgba(0,0,0,0.06)', borderLeft:'1px solid #E5E7EB', whiteSpace:'nowrap' }}>
                     <div style={{ display:'flex', gap:5 }}>
                       <button onClick={()=>setViewRFQ(r)} className="btn-secondary" style={{ padding:'4px 7px', fontSize:10 }} title="View"><Eye size={10}/></button>
+                      <button onClick={()=>downloadRfqPdf(r, DEFAULT_REQUIREMENTS)} className="btn-secondary" style={{ padding:'4px 7px', fontSize:10 }} title="Download PDF"><FileText size={10}/></button>
                       <button onClick={()=>printRFQ(r)} className="btn-secondary" style={{ padding:'4px 7px', fontSize:10 }} title="Print"><Printer size={10}/></button>
                       <button onClick={()=>exportRFQ(r)} className="btn-secondary" style={{ padding:'4px 7px', fontSize:10 }} title="Download Excel"><Download size={10}/></button>
                       <button onClick={()=>openEdit(r)} className="btn-secondary" style={{ padding:'4px 7px', fontSize:10 }} title="Edit"><Edit2 size={10}/></button>
@@ -503,6 +495,7 @@ export default function PurchaseRFQ() {
             <div style={{ padding:'14px 20px', borderBottom:'1px solid rgba(255,255,255,0.06)', display:'flex', justifyContent:'space-between', alignItems:'center' }}>
               <div style={{ fontSize:15, fontWeight:700, color:'#f1f5f9' }}>{viewRFQ.rfqNo} — {viewRFQ.subject}</div>
               <div style={{ display:'flex', gap:8 }}>
+                <button onClick={()=>downloadRfqPdf(viewRFQ, DEFAULT_REQUIREMENTS)} className="btn-secondary" style={{ fontSize:12, display:'flex', alignItems:'center', gap:5 }}><FileText size={13}/> PDF</button>
                 <button onClick={()=>printRFQ(viewRFQ)} className="btn-secondary" style={{ fontSize:12, display:'flex', alignItems:'center', gap:5 }}><Printer size={13}/> Print</button>
                 <button onClick={()=>exportRFQ(viewRFQ)} className="btn-secondary" style={{ fontSize:12, display:'flex', alignItems:'center', gap:5 }}><Download size={13}/> Excel</button>
                 <button onClick={()=>setViewRFQ(null)} style={{ background:'none', border:'none', color:'#64748b', cursor:'pointer' }}><X size={18}/></button>
