@@ -13,7 +13,7 @@ const MODULES: Record<string, string> = {
   'employees': 'Employees', 'attendance': 'Attendance', 'overtime': 'Overtime', 'org-positions': 'Org Chart',
   'assets': 'Asset Management', 'machines': 'Master Data', 'calibration': 'Calibration', 'amc': 'AMC',
   'spare-parts': 'Spare Parts', 'spare-issues': 'Spare Consumption', 'breakdowns': 'Breakdowns', 'projects': 'Projects', 'quality': 'Quality / ISO',
-  'report-email': 'Monthly Report E-mail', 'auth': 'Login & Users',
+  'report-email': 'Monthly Report E-mail', 'auth': 'Login & Users', 'signature': 'e-Signature',
 };
 export const moduleOf = (path: string) => { const seg = path.split('/').filter(Boolean)[0] || ''; return MODULES[seg] || seg; };
 
@@ -82,6 +82,7 @@ export async function logActivity(entry: { userId?: string; role?: string; userN
 export async function recordActivity(req: Request, res: Response, next: NextFunction) {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
   if (req.path.startsWith('/users')) return next();   // login management writes its own, clearer log lines (and never the password)
+  if (req.path.startsWith('/signature')) return next();   // e-Signature writes its own log lines (never the signature image)
   const user = (req as any).user;
   const path = req.path, body = req.body;
   const before = req.method === 'DELETE' ? await findRecord(path) : null;   // keep its name for the log

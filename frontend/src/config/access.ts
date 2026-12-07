@@ -21,7 +21,7 @@ const ENGINEER_PAGES = [
   '/safety/ppe',                                                  // PPE: raise own PPE request; monthly / project / approval are Manager / Deputy only
   '/attendance',                                                  // Employee attendance — view only
   '/org-chart',                                                   // Org Chart + team summary — view only
-  '/notifications', '/settings',                                  // own notifications, change password
+  '/notifications', '/settings', '/signature',                                  // own notifications, change password
 ];
 const ENGINEER_VIEW_ONLY = ['/purchase/followup', '/attendance', '/org-chart'];
 

@@ -7,6 +7,7 @@ import {
   Cpu, FlaskConical, HardDrive, Activity, FileText, DollarSign,
   GraduationCap, Building, Gauge, Menu, X, Network, CalendarCheck,
   Briefcase, Truck, Fuel, ShoppingCart, Hammer, UserCheck, HardHat, KeyRound, ListTodo, Repeat,
+  PenTool,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { canSeePage } from '../../config/access';
@@ -134,6 +135,7 @@ const navItems: NavItem[] = [
   },
   { label: 'Daily Logbook', icon: <BookOpen size={16} />,  path: '/logbook' },
   { label: 'Reports',       icon: <BarChart3 size={16} />, path: '/reports' },
+  { label: 'e-Signature',   icon: <PenTool size={16} />,   path: '/signature' },
   { label: 'Notifications', icon: <Bell size={16} />,      path: '/notifications' },
   { label: 'Settings',      icon: <Settings size={16} />,  path: '/settings' },
   { label: 'Activity Log',  icon: <History size={16} />,   path: '/activity-log' },   // Manager / Deputy Manager only

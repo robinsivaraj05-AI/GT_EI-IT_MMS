@@ -33,6 +33,7 @@ import OrgChart from './pages/OrgChart';
 import OrgChartSummary from './pages/OrgChartSummary';
 import Attendance from './pages/Attendance';
 import Reports from './pages/Reports';
+import ESignature from './pages/ESignature';
 import Settings from './pages/Settings';
 import ActivityLog from './pages/ActivityLog';
 import Placeholder from './pages/Placeholder';
@@ -162,6 +163,7 @@ export default function App() {
             <Route path="/finance/costing"        element={<FinanceDashboard />} />
             <Route path="/finance/ei-pur-report"  element={<FinanceEIPurReport />} />
             <Route path="/reports" element={<Reports />} />
+            <Route path="/signature" element={<ESignature />} />
             <Route path="/notifications" element={<Placeholder title="Notifications Center" description="All system notifications, email alerts, escalation matrix, and notification history." />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/activity-log" element={<ActivityLog />} />
