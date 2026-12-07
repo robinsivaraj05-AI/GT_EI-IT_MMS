@@ -53,6 +53,7 @@ const BREADCRUMB_MAP: Record<string, string> = {
   '/logbook':              'Daily Logbook',
   '/reports':              'Reports & Analytics',
   '/notifications':        'Notifications',
+  '/signature':            'e-Signature',
   '/settings':             'Settings',
   '/activity-log':         'Activity Log',
   '/contractor':           'Contractor Dashboard',

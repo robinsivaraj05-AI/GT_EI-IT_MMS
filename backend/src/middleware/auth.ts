@@ -97,6 +97,7 @@ const ENGINEER_WRITE_PREFIXES = [
   '/lv/readings',          // LV load card: enter readings (layout is manager-only in the route)
   '/spare-parts',          // Spare inventory: add / edit (delete is manager-only in the route)
   '/spare-issues',         // Spare issue slips / consumption, returns
+  '/signature',            // e-Signature: own signature image + signing log (any login)
 ];
 export function engineerWriteScope(req: Request, res: Response, next: NextFunction) {
   const user = (req as any).user;
