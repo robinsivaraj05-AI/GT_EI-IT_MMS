@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { PenTool, Upload, Trash2, Download, CalendarDays, Type, Eraser, Save, FileText, X, Lock } from 'lucide-react';
+import { PenTool, Upload, Trash2, Download, CalendarDays, Type, Eraser, Save, FileText, X, Lock, Unlock, Eye, EyeOff, Pencil, UserCheck, KeyRound } from 'lucide-react';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { signPdf, type Placed, type PageMeta } from '../utils/signPdf';
 
-// e-Signature: keep your own signature, open a PDF, place the signature + date (+ text) and download the signed PDF.
+// e-Signature: keep your own signature, open a PDF, place the signature + date + "By" line (+ text) and download the signed PDF.
 // The PDF never leaves this browser — only "who signed which file, when" is written to the Activity log.
+// Safety: each login has its own signature, and it is only fetched after the login password is entered again
+// (unlocked for 15 minutes, then locked automatically). In "My signature" it stays hidden unless "Show" is pressed.
 
 const todayStr = (fmt: string) => {
   const d = new Date(), dd = String(d.getDate()).padStart(2, '0'), mm = String(d.getMonth() + 1).padStart(2, '0'), yy = d.getFullYear();
@@ -13,6 +15,7 @@ const todayStr = (fmt: string) => {
   return fmt === 'dd-MMM-yyyy' ? `${dd}-${mon}-${yy}` : fmt === 'yyyy-mm-dd' ? `${yy}-${mm}-${dd}` : `${dd}/${mm}/${yy}`;
 };
 const uid = () => Math.random().toString(36).slice(2, 9);
+const textW = (t: string, max: number, h = 18) => Math.min(max * 0.9, Math.max(40, t.length * h * 0.4 + 6));
 
 // Trim transparent / white margins; turn near-white pixels transparent (for uploaded scans / photos)
 function cleanSignature(src: HTMLCanvasElement | HTMLImageElement, removeWhite: boolean): string {
@@ -70,7 +73,11 @@ interface PageView { canvas: string; w: number; h: number; meta: PageMeta }
 
 export default function ESignature() {
   const { user } = useAuth();
-  const [sig, setSig] = useState(''), [sigAt, setSigAt] = useState<string | null>(null);
+  const [sig, setSig] = useState(''), [sigAt, setSigAt] = useState<string | null>(null), [hasSig, setHasSig] = useState(false);
+  const [locked, setLocked] = useState(true), [token, setToken] = useState('');
+  const [pw, setPw] = useState(''), [pwErr, setPwErr] = useState('');
+  const [showSig, setShowSig] = useState(false);
+  const [byLine, setByLine] = useState(''), [byDraft, setByDraft] = useState(''), [defaultBy, setDefaultBy] = useState('');
   const [mode, setMode] = useState<'view' | 'draw'>('view');
   const [busy, setBusy] = useState(false), [msg, setMsg] = useState('');
   const [file, setFile] = useState<{ name: string; bytes: ArrayBuffer } | null>(null);
@@ -78,16 +85,48 @@ export default function ESignature() {
   const [items, setItems] = useState<Placed[]>([]);
   const [dateFmt, setDateFmt] = useState('dd/mm/yyyy');
   const [loadErr, setLoadErr] = useState('');
+  const [sel, setSel] = useState('');   // the box whose buttons are shown (stacked boxes would cover each other)
   const boxRef = useRef<HTMLDivElement>(null);
+  const lockTimer = useRef<number | undefined>(undefined);
   // keep the signature's proportions from the image
   const sigRatio = useRef(2.5);
   const readOnly = user?.role === 'guest';
 
-  useEffect(() => { apiFetch('/api/signature').then((r: any) => { setSig(r.signature || ''); setSigAt(r.updatedAt); }).catch(() => {}); }, []);
+  const applyStatus = (r: any) => { setHasSig(!!r.hasSignature); setSigAt(r.updatedAt || null); setByLine(r.byLine || ''); setByDraft(r.byLine || ''); setDefaultBy(r.defaultByLine || ''); };
+  useEffect(() => { apiFetch('/api/signature').then(applyStatus).catch(() => {}); return () => window.clearTimeout(lockTimer.current); }, []);
+
+  // lock again: forget the signature, the token and the open PDF
+  const lock = (why = '') => {
+    window.clearTimeout(lockTimer.current);
+    setLocked(true); setToken(''); setSig(''); setShowSig(false); setMode('view');
+    setItems([]); setPages([]); setFile(null); setMsg(''); setPwErr(why);
+  };
+  const unlock = async (e?: React.FormEvent) => {
+    e?.preventDefault(); if (!pw) return setPwErr('Enter your login password.');
+    setBusy(true); setPwErr('');
+    try {
+      const r: any = await apiFetch('/api/signature/unlock', { method: 'POST', body: JSON.stringify({ password: pw }) });
+      applyStatus(r); setSig(r.signature || ''); setToken(r.token); setLocked(false); setMsg('');
+      window.clearTimeout(lockTimer.current);
+      lockTimer.current = window.setTimeout(() => lock('Locked automatically after 15 minutes — enter your password again.'), (r.expiresInSec || 900) * 1000);
+    } catch (err: any) { setPwErr(err?.message || 'Could not unlock'); }
+    setPw(''); setBusy(false);
+  };
+  const sigFetch = async (path: string, opts: RequestInit) => {
+    try { return await apiFetch(path, { ...opts, headers: { 'x-signature-token': token } }); }
+    catch (err: any) { if (/locked/i.test(err?.message || '')) lock('e-Signature locked — enter your password again.'); throw err; }
+  };
+
   const saveSig = async (png: string) => {
     setBusy(true); setMsg('');
-    try { const r: any = await apiFetch('/api/signature', { method: 'PUT', body: JSON.stringify({ signature: png }) }); setSig(r.signature); setSigAt(r.updatedAt); setMode('view'); setMsg('Signature saved.'); }
+    try { const r: any = await sigFetch('/api/signature', { method: 'PUT', body: JSON.stringify({ signature: png }) }); applyStatus(r); setSig(r.signature); setMode('view'); setMsg('Signature saved.'); }
     catch (e: any) { setMsg(e?.message || 'Could not save the signature'); }
+    setBusy(false);
+  };
+  const saveByLine = async (v: string) => {
+    setBusy(true); setMsg('');
+    try { const r: any = await sigFetch('/api/signature', { method: 'PUT', body: JSON.stringify({ byLine: v }) }); applyStatus(r); setMsg('"By" line saved.'); }
+    catch (e: any) { setMsg(e?.message || 'Could not save the "By" line'); }
     setBusy(false);
   };
   const uploadSig = (f?: File) => {
@@ -95,7 +134,10 @@ export default function ESignature() {
     const img = new Image(); img.onload = () => { const png = cleanSignature(img, true); URL.revokeObjectURL(img.src); if (!png) return setMsg('No signature found in the image — use a dark pen on white paper.'); saveSig(png); };
     img.src = URL.createObjectURL(f);
   };
-  const removeSig = async () => { if (!window.confirm('Remove your saved signature?')) return; const r: any = await apiFetch('/api/signature', { method: 'DELETE' }); setSig(r.signature); setSigAt(null); };
+  const removeSig = async () => {
+    if (!window.confirm('Remove your saved signature?')) return;
+    try { const r: any = await sigFetch('/api/signature', { method: 'DELETE' }); applyStatus(r); setSig(''); setItems(x => x.filter(i => i.kind !== 'sig')); } catch (e: any) { setMsg(e?.message || 'Could not remove'); }
+  };
 
   // ── open a PDF (stays in this browser) ──
   const openPdf = async (f?: File) => {
@@ -121,22 +163,24 @@ export default function ESignature() {
     } catch (e: any) { setLoadErr(/password/i.test(e?.message || '') ? 'This PDF is password-protected — open it without the password first.' : 'Could not open this PDF.'); }
     setBusy(false);
   };
-  const add = (page: number, kind: Placed['kind']) => {
+  const add = (page: number, kind: Placed['kind'], by = false) => {
     const p = pages[page]; if (!p) return;
     if (kind === 'sig' && !sig) return setMsg('Save your signature first (top of the page).');
     let text = '';
     if (kind === 'date') text = todayStr(dateFmt);
-    if (kind === 'text') { text = window.prompt('Text to place (e.g. name, designation, "Approved")', user?.name || '') || ''; if (!text.trim()) return; }
-    const w = kind === 'sig' ? 150 : Math.min(p.w * 0.6, Math.max(60, text.length * 8.2)), h = kind === 'sig' ? 150 / sigRatio.current : 18;
+    if (kind === 'text') { text = (by ? byLine || defaultBy : window.prompt('Text to place (e.g. name, designation, "Approved")', user?.name || '') || '').trim(); if (!text) return; }
+    const id = uid();
+    const w = kind === 'sig' ? 150 : textW(text, p.w), h = kind === 'sig' ? 150 / sigRatio.current : 18;
     // each new box on a page goes a little lower, so a date added after the signature doesn't land on top of it
     setItems(x => { const on = x.filter(i => i.page === page); const y = Math.min(p.h - h - 4, on.length ? Math.max(...on.map(i => i.y + i.h)) + 6 : p.h * 0.72);
-      return [...x, { id: uid(), page, kind, x: p.w * 0.6 - w / 2, y: Math.max(0, y), w, h, text, color: 'blue' }]; });
+      return [...x, { id, page, kind, x: p.w * 0.6 - w / 2, y: Math.max(0, y), w, h, text, color: 'blue' }]; });
+    setSel(id);
   };
   useEffect(() => { if (!sig) return; const im = new Image(); im.onload = () => { sigRatio.current = im.width / im.height || 2.5; }; im.src = sig; }, [sig]);
   useEffect(() => { setItems(x => x.map(i => i.kind === 'sig' ? { ...i, h: i.w / sigRatio.current } : i)); }, [sig, pages.length]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const drag = (id: string, e: React.PointerEvent, resize: boolean) => {
-    e.preventDefault(); e.stopPropagation();
+    e.preventDefault(); e.stopPropagation(); setSel(id);
     const it = items.find(i => i.id === id); if (!it) return;
     const p = pages[it.page], sx = e.clientX, sy = e.clientY, o = { ...it };
     const mv = (ev: PointerEvent) => {
@@ -152,6 +196,12 @@ export default function ESignature() {
     const end = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', end); };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', end);
   };
+  // change the words of a placed date / "By" line / text box by hand
+  const editText = (id: string) => {
+    const it = items.find(i => i.id === id); if (!it) return;
+    const t = window.prompt('Edit text', it.text || ''); if (t === null || !t.trim()) return;
+    setItems(x => x.map(i => i.id === id ? { ...i, text: t.trim(), w: textW(t.trim(), pages[i.page]?.w || 600, i.h) } : i));
+  };
   const download = async () => {
     if (!file || !items.length) return;
     setBusy(true); setMsg('');
@@ -161,7 +211,7 @@ export default function ESignature() {
       const url = URL.createObjectURL(new Blob([out as BlobPart], { type: 'application/pdf' }));
       const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 4000);
       const pg = [...new Set(items.flatMap(i => i.allPages ? ['all'] : [String(i.page + 1)]))].join(', ');
-      apiFetch('/api/signature/used', { method: 'POST', body: JSON.stringify({ fileName: file.name, pages: pg }) }).catch(() => {});
+      sigFetch('/api/signature/used', { method: 'POST', body: JSON.stringify({ fileName: file.name, pages: pg }) }).catch(() => {});
       setMsg(`Downloaded ${name}.`);
     } catch (e: any) { setMsg(/encrypt/i.test(e?.message || '') ? 'This PDF is protected against changes — it cannot be signed here.' : (e?.message || 'Could not create the signed PDF')); }
     setBusy(false);
@@ -174,17 +224,44 @@ export default function ESignature() {
       <div className="glass-card" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <div style={{ width: 42, height: 42, borderRadius: 12, background: '#EEF2FF', color: '#4338CA', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><PenTool size={22}/></div>
         <div><div style={{ fontSize: 17, fontWeight: 800, color: '#1E293B' }}>e-Signature</div>
-          <div style={{ fontSize: 12, color: '#64748B' }}>Save your signature once · open a PDF · place signature, date or text · download the signed PDF for submission</div></div>
+          <div style={{ fontSize: 12, color: '#64748B' }}>Unlock with your password · open a PDF · place signature, date and "By" line · download the signed PDF for submission</div></div>
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: '#15803D', background: '#F0FDF4', border: '1px solid #BBF7D0', padding: '5px 10px', borderRadius: 8 }}><Lock size={12}/> PDFs stay on this device — they are not uploaded</div>
       </div>
 
+      {readOnly ? (
+        <div className="glass-card" style={{ ...card, fontSize: 13, color: '#64748B' }}>User (guest) logins cannot use e-Signature.</div>
+      ) : locked ? (
+        /* Locked: the login password is needed before the signature can be seen or used */
+        <div className="glass-card" style={{ ...card, display: 'flex', justifyContent: 'center' }}>
+          <form onSubmit={unlock} style={{ width: '100%', maxWidth: 380, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, padding: '18px 4px', textAlign: 'center' }}>
+            <div style={{ width: 52, height: 52, borderRadius: 26, background: '#FEF3C7', color: '#B45309', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Lock size={24}/></div>
+            <div style={{ fontSize: 15, fontWeight: 800, color: '#1E293B' }}>e-Signature is locked</div>
+            <div style={{ fontSize: 12.5, color: '#64748B' }}>Enter the password of your login <b>{user?.email}</b> to use your signature. It stays unlocked for 15 minutes.</div>
+            <div style={{ position: 'relative', width: '100%' }}>
+              <KeyRound size={15} style={{ position: 'absolute', left: 11, top: 11, color: '#94A3B8' }}/>
+              <input type="password" autoComplete="current-password" value={pw} onChange={e => setPw(e.target.value)} placeholder="Login password" autoFocus
+                style={{ width: '100%', padding: '9px 12px 9px 34px', borderRadius: 8, border: `1px solid ${pwErr ? '#FCA5A5' : '#CBD5E1'}`, fontSize: 14, boxSizing: 'border-box' }}/>
+            </div>
+            {pwErr && <div style={{ fontSize: 12.5, color: /automatically/.test(pwErr) ? '#B45309' : '#B91C1C', fontWeight: 600 }}>{pwErr}</div>}
+            <button type="submit" disabled={busy} style={{ ...btn('#4338CA', '#4338CA', '#fff'), padding: '9px 18px', fontSize: 13, width: '100%', justifyContent: 'center' }}><Unlock size={14}/> {busy ? 'Checking…' : 'Unlock e-Signature'}</button>
+            <div style={{ fontSize: 11.5, color: '#94A3B8' }}>{hasSig ? `Signature saved${sigAt ? ' ' + new Date(sigAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : ''} · only your login can use it` : 'No signature saved yet — unlock to add one'}</div>
+          </form>
+        </div>
+      ) : (<>
       {/* My signature */}
       <div className="glass-card" style={card}>
-        <div style={{ fontSize: 14, fontWeight: 800, color: '#1E293B', marginBottom: 10 }}>1. My signature</div>
-        {readOnly ? <div style={{ fontSize: 13, color: '#64748B' }}>User (guest) logins cannot save a signature.</div> : mode === 'draw' ? <SignaturePad onDone={saveSig} onCancel={() => setMode('view')}/> : (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
+          <div style={{ fontSize: 14, fontWeight: 800, color: '#1E293B' }}>1. My signature</div>
+          <span style={{ fontSize: 11, color: '#15803D', background: '#F0FDF4', border: '1px solid #BBF7D0', padding: '2px 8px', borderRadius: 20, fontWeight: 700 }}>Unlocked · locks in 15 min</span>
+          <button onClick={() => lock()} style={{ ...btn('#fff', '#FCD34D', '#B45309'), marginLeft: 'auto' }}><Lock size={13}/> Lock now</button>
+        </div>
+        {mode === 'draw' ? <SignaturePad onDone={saveSig} onCancel={() => setMode('view')}/> : (
           <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
-            <div style={{ width: 280, height: 110, border: '1px solid #E2E8F0', borderRadius: 10, background: 'repeating-conic-gradient(#F8FAFC 0% 25%, #fff 0% 50%) 50% / 16px 16px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              {sig ? <img src={sig} alt="My signature" style={{ maxWidth: 260, maxHeight: 96 }}/> : <span style={{ fontSize: 12, color: '#94A3B8' }}>No signature saved yet</span>}
+            <div style={{ width: 280, height: 110, border: '1px solid #E2E8F0', borderRadius: 10, background: showSig ? 'repeating-conic-gradient(#F8FAFC 0% 25%, #fff 0% 50%) 50% / 16px 16px' : '#F1F5F9', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
+              {!sig ? <span style={{ fontSize: 12, color: '#94A3B8' }}>No signature saved yet</span>
+                : showSig ? <img src={sig} alt="My signature" style={{ maxWidth: 260, maxHeight: 96 }}/>
+                : <span style={{ fontSize: 12.5, color: '#64748B', display: 'flex', alignItems: 'center', gap: 6 }}><EyeOff size={15}/> Signature hidden</span>}
+              {sig && <button onClick={() => setShowSig(v => !v)} title={showSig ? 'Hide' : 'Show'} style={{ ...btn('#fff', '#CBD5E1', '#334155'), position: 'absolute', right: 6, bottom: 6, padding: '2px 7px', fontSize: 10.5 }}>{showSig ? <><EyeOff size={11}/> Hide</> : <><Eye size={11}/> Show</>}</button>}
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -192,10 +269,19 @@ export default function ESignature() {
                 <label style={{ ...btn('#fff', '#C7D2FE', '#4338CA'), cursor: busy ? 'default' : 'pointer' }}><Upload size={13}/> Upload image<input type="file" accept="image/png,image/jpeg" hidden onChange={e => { uploadSig(e.target.files?.[0]); e.target.value = ''; }}/></label>
                 {sig && <button disabled={busy} onClick={removeSig} style={btn('#fff', '#FECACA', '#DC2626')}><Trash2 size={13}/> Remove</button>}
               </div>
-              <div style={{ fontSize: 11.5, color: '#64748B' }}>{sigAt ? `Saved ${new Date(sigAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })} · only you can use it` : 'Draw it, or upload a photo / scan of your signature on white paper (the white background is removed).'}</div>
+              <div style={{ fontSize: 11.5, color: '#64748B' }}>{sigAt ? `Saved ${new Date(sigAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })} · only your login can use it` : 'Draw it, or upload a photo / scan of your signature on white paper (the white background is removed).'}</div>
             </div>
           </div>)}
-        {msg && <div style={{ marginTop: 10, fontSize: 12.5, color: /could not|first|no signature|cannot|protect/i.test(msg) ? '#B91C1C' : '#15803D', fontWeight: 600 }}>{msg}</div>}
+        {/* "By" line under the signature */}
+        <div style={{ marginTop: 14, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 12.5, fontWeight: 700, color: '#334155', display: 'inline-flex', alignItems: 'center', gap: 5 }}><UserCheck size={14}/> "By" line</span>
+          <input value={byDraft} onChange={e => setByDraft(e.target.value)} maxLength={80} placeholder={defaultBy}
+            style={{ flex: '1 1 220px', maxWidth: 360, padding: '6px 10px', borderRadius: 8, border: '1px solid #CBD5E1', fontSize: 13 }}/>
+          <button disabled={busy || byDraft.trim() === byLine} onClick={() => saveByLine(byDraft)} style={{ ...btn('#fff', '#C7D2FE', '#4338CA'), opacity: byDraft.trim() === byLine ? 0.5 : 1 }}><Save size={13}/> Save</button>
+          {defaultBy && byDraft !== defaultBy && <button disabled={busy} onClick={() => { setByDraft(defaultBy); saveByLine(defaultBy); }} style={btn('#fff', '#CBD5E1', '#64748B')}>Reset</button>}
+          <span style={{ fontSize: 11.5, color: '#94A3B8', flexBasis: '100%' }}>Placed with <b>+ By line</b>, e.g. "By E&amp;I - Deputy Manager". You can also edit it on the page for one document.</span>
+        </div>
+        {msg && <div style={{ marginTop: 10, fontSize: 12.5, color: /could not|first|no signature|cannot|protect|locked/i.test(msg) ? '#B91C1C' : '#15803D', fontWeight: 600 }}>{msg}</div>}
       </div>
 
       {/* Sign a PDF */}
@@ -213,7 +299,7 @@ export default function ESignature() {
           <label style={{ display: 'block', border: '2px dashed #CBD5E1', borderRadius: 12, padding: 34, textAlign: 'center', color: '#64748B', cursor: 'pointer' }}
             onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); openPdf(e.dataTransfer.files?.[0]); }}>
             <FileText size={28} style={{ display: 'inline-block' }}/><div style={{ fontWeight: 700, marginTop: 6 }}>Drop a PDF here or click to open</div>
-            <div style={{ fontSize: 12 }}>Then use <b>+ Signature</b> and <b>+ Date</b> on the page to sign; drag to move, drag the corner to resize.</div>
+            <div style={{ fontSize: 12 }}>Then use <b>+ Signature</b>, <b>+ Date</b> and <b>+ By line</b> on the page to sign; drag to move, drag the corner to resize.</div>
             <input type="file" accept="application/pdf,.pdf" hidden onChange={e => { openPdf(e.target.files?.[0]); e.target.value = ''; }}/>
           </label>
         ) : (
@@ -224,27 +310,30 @@ export default function ESignature() {
                   <span style={{ fontSize: 11.5, fontWeight: 800, color: '#334155' }}>Page {n + 1}</span>
                   <button onClick={() => add(n, 'sig')} style={btn('#EEF2FF', '#C7D2FE', '#4338CA')}><PenTool size={12}/> + Signature</button>
                   <button onClick={() => add(n, 'date')} style={btn('#fff', '#CBD5E1', '#334155')}><CalendarDays size={12}/> + Date</button>
+                  <button onClick={() => add(n, 'text', true)} title={byLine || defaultBy} style={btn('#fff', '#CBD5E1', '#334155')}><UserCheck size={12}/> + By line</button>
                   <button onClick={() => add(n, 'text')} style={btn('#fff', '#CBD5E1', '#334155')}><Type size={12}/> + Text</button>
                 </div>
                 <div style={{ position: 'relative', width: p.w, height: p.h, boxShadow: '0 2px 10px rgba(0,0,0,.15)', background: '#fff' }}>
-                  <img src={p.canvas} alt={`Page ${n + 1}`} draggable={false} style={{ width: p.w, height: p.h, display: 'block', userSelect: 'none' }}/>
+                  <img src={p.canvas} alt={`Page ${n + 1}`} draggable={false} onPointerDown={() => setSel('')} style={{ width: p.w, height: p.h, display: 'block', userSelect: 'none' }}/>
                   {items.filter(i => i.page === n).map(i => (
                     <div key={i.id} onPointerDown={e => drag(i.id, e, false)} title="Drag to move"
-                      style={{ position: 'absolute', left: i.x, top: i.y, width: i.w, height: i.h, outline: '1.5px dashed #6366F1', background: 'rgba(99,102,241,0.06)', cursor: 'move', touchAction: 'none' }}>
+                      style={{ position: 'absolute', left: i.x, top: i.y, width: i.w, height: i.h, outline: sel === i.id ? '1.5px dashed #6366F1' : '1px dashed rgba(99,102,241,.45)', background: sel === i.id ? 'rgba(99,102,241,0.08)' : 'transparent', cursor: 'move', touchAction: 'none', zIndex: sel === i.id ? 2 : 1 }}>
                       {i.kind === 'sig' ? <img src={sig} alt="signature" draggable={false} style={{ width: '100%', height: '100%', pointerEvents: 'none' }}/>
                         : <div style={{ fontFamily: 'Helvetica, Arial, sans-serif', fontSize: i.h * 0.74, lineHeight: `${i.h}px`, whiteSpace: 'nowrap', color: i.color === 'black' ? '#000' : '#0D2173', pointerEvents: 'none' }}>{i.text}</div>}
-                      <div style={{ position: 'absolute', top: -22, left: 0, display: 'flex', gap: 3 }} onPointerDown={e => e.stopPropagation()}>
+                      {sel === i.id && <div style={{ position: 'absolute', top: -22, left: 0, display: 'flex', gap: 3 }} onPointerDown={e => e.stopPropagation()}>
                         <button title="Remove" onClick={() => setItems(x => x.filter(y => y.id !== i.id))} style={{ ...btn('#fff', '#FECACA', '#DC2626'), padding: '1px 5px' }}><X size={11}/></button>
+                        {i.kind !== 'sig' && <button title="Edit text" onClick={() => editText(i.id)} style={{ ...btn('#fff', '#CBD5E1', '#334155'), padding: '1px 5px' }}><Pencil size={11}/></button>}
                         {i.kind !== 'sig' && <button title="Ink colour" onClick={() => setItems(x => x.map(y => y.id === i.id ? { ...y, color: y.color === 'black' ? 'blue' : 'black' } : y))} style={{ ...btn('#fff', '#CBD5E1', '#334155'), padding: '1px 6px', fontSize: 10 }}>{i.color === 'black' ? 'Black' : 'Blue'}</button>}
                         {pages.length > 1 && <label style={{ ...btn('#fff', '#CBD5E1', '#334155'), padding: '1px 6px', fontSize: 10 }}><input type="checkbox" checked={!!i.allPages} onChange={e => setItems(x => x.map(y => y.id === i.id ? { ...y, allPages: e.target.checked } : y))} style={{ margin: 0 }}/> all pages</label>}
-                      </div>
-                      <div onPointerDown={e => drag(i.id, e, true)} title="Drag to resize" style={{ position: 'absolute', right: -6, bottom: -6, width: 12, height: 12, background: '#6366F1', borderRadius: 3, cursor: 'nwse-resize', touchAction: 'none' }}/>
+                      </div>}
+                      {sel === i.id && <div onPointerDown={e => drag(i.id, e, true)} title="Drag to resize" style={{ position: 'absolute', right: -6, bottom: -6, width: 12, height: 12, background: '#6366F1', borderRadius: 3, cursor: 'nwse-resize', touchAction: 'none' }}/>}
                     </div>))}
                 </div>
               </div>))}
           </div>)}
-        {file && <div style={{ fontSize: 11.5, color: '#64748B', marginTop: 8 }}>Tip: "all pages" puts that item in the same place on every page (e.g. initials). The signed copy keeps the original pages unchanged — only your signature, date and text are added.</div>}
+        {file && <div style={{ fontSize: 11.5, color: '#64748B', marginTop: 8 }}>Tip: click a box to show its buttons (remove, edit, colour, all pages). "All pages" puts that item in the same place on every page (e.g. initials). The signed copy keeps the original pages unchanged — only your signature, date and text are added.</div>}
       </div>
+      </>)}
     </div>
   );
 }

@@ -46,6 +46,7 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
   let payload: JwtPayload;
   try { payload = jwt.verify(token, jwtSecret()) as JwtPayload; }
   catch { return res.status(401).json({ message: 'Invalid or expired token' }); }
+  if ((payload as any).purpose) return res.status(401).json({ message: 'Invalid token' });   // e.g. an e-Signature unlock token is not a login
   const st = await loginStatus(String((payload as any).id || ''));
   if (!st.ok) return res.status(401).json({ message: 'This login is on hold or was removed — contact the Manager' });
   if (st.version >= 0 && (Number(payload.v) || 0) !== st.version) return res.status(401).json({ message: 'Your session ended (password reset) — please log in again' });

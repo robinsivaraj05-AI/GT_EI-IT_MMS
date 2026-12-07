@@ -20,6 +20,7 @@ export interface IUser extends Document {
   isSuperAdmin?: boolean;
   signature?: string;
   signatureAt?: Date;
+  signatureBy?: string;
   access?: { module: string; level: number; until?: Date | null; note?: string; by?: string; at?: Date }[];
   accessLog?: { at: Date; by: string; module: string; from: string; to: string; until?: Date | null; note?: string }[];
   comparePassword(candidate: string): Promise<boolean>;
@@ -47,6 +48,7 @@ const UserSchema = new Schema<IUser>({
   // e-Signature: the login's own signature image (transparent PNG, data URL) used to sign PDFs in the browser
   signature: { type: String, default: '' },
   signatureAt: { type: Date },
+  signatureBy: { type: String, default: '' },   // line under the signature, e.g. "By E&I - Deputy Manager"
   // Per-login module access set by the Super Admin; overrides the role default for that module (optional end date)
   access: { type: [{ module: String, level: Number, until: Date, note: String, by: String, at: Date, _id: false }], default: [] },
   accessLog: { type: [{ at: Date, by: String, module: String, from: String, to: String, until: Date, note: String, _id: false }], default: [] },
