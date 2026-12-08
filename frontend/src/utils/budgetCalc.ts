@@ -152,3 +152,16 @@ export function patternMonths(p: Pattern, start: number): number[] {
   return Array.from({ length: 12 / step }, (_, k) => (s + k * step) % 12).sort((a, b) => a - b);
 }
 export const patternShape = (p: Pattern, start: number) => { const m = patternMonths(p, start); return MONTHS.map((_, i) => (m.includes(i) ? 1 : 0)); };
+
+/** Change month i to v but keep the annual total: the difference is spread equally over the months not fixed by hand
+ *  (`fixed` = months already typed in). Returns null when it can't be balanced (no free month left or v too large). */
+export function balanceMonth(planned: number[], i: number, v: number, fixed: number[]): number[] | null {
+  const annual = sum(planned), keep = new Set(fixed.filter(m => m !== i));
+  const free = MONTHS.map((_, m) => m).filter(m => m !== i && !keep.has(m));
+  const rest = annual - v - sum([...keep].map(m => planned[m] || 0));
+  if (!free.length || rest < 0) return null;
+  const out = [...planned]; out[i] = v;
+  const each = Math.floor(rest / free.length);
+  free.forEach(m => { out[m] = each; }); out[free[free.length - 1]] += rest - each * free.length;
+  return out;
+}
