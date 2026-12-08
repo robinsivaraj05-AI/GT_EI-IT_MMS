@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Wallet, Plus, Save, Send, CheckCircle2, RotateCcw, Lock, Trash2, Download, TrendingUp, TrendingDown, CalendarRange,
-  LayoutDashboard, ListChecks, History as HistoryIcon, Wand2, BarChart3, AlertTriangle, XCircle, MinusCircle, ChevronDown, ChevronRight, FolderKanban, Info } from 'lucide-react';
+  LayoutDashboard, ListChecks, History as HistoryIcon, Wand2, BarChart3, AlertTriangle, XCircle, MinusCircle, ChevronDown, ChevronRight, FolderKanban, Info, Equal } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, LineChart, Line, ReferenceLine } from 'recharts';
 import * as XLSX from 'xlsx';
 import { apiFetch } from '../utils/api';
@@ -9,7 +9,7 @@ import { useAuth } from '../context/AuthContext';
 import { levelOf } from '../config/modules';
 import {
   type BudgetDoc, type BudgetLine, type BudgetType, type YearSummary, type Rag, MONTHS, TYPES, TYPE_LABEL, TYPE_HELP, TYPE_COLOR, C_BUDGET, C_ACTUAL,
-  STATUS_COLOR, RAG_LABEL, CATEGORIES, NO_CATEGORY, PATTERNS, patternMonths, patternShape, type Pattern, TEMPLATE_DESCRIPTIONS, guessCategory, sum, sumTo, fmt, fmtK, pct, phase, lastActualMonth, lineCalc, yearCalc, benchmarkChecks,
+  STATUS_COLOR, RAG_LABEL, CATEGORIES, NO_CATEGORY, PATTERNS, balanceMonth, patternMonths, patternShape, type Pattern, TEMPLATE_DESCRIPTIONS, guessCategory, sum, sumTo, fmt, fmtK, pct, phase, lastActualMonth, lineCalc, yearCalc, benchmarkChecks,
 } from '../utils/budgetCalc';
 
 // E&I Budget: yearly plan (Fixed / Variable / Project) for management, monthly actual tracking,
@@ -341,7 +341,25 @@ function Plan({ doc, canEdit, onSaved }: { doc: BudgetDoc; canEdit: boolean; onS
   useEffect(() => { if (!dirty) return; const h = (e: BeforeUnloadEvent) => { e.preventDefault(); }; window.addEventListener('beforeunload', h); return () => window.removeEventListener('beforeunload', h); }, [dirty]);
 
   const upd = (k: string, patch: Partial<BudgetLine>) => { setLines(x => x.map(l => keyOf(l) === k ? { ...l, ...patch } : l)); setDirty(true); };
-  const setAnnual = (l: BudgetLine, v: number) => upd(keyOf(l), { planned: phase(v, sum(l.planned) > 0 ? l.planned : undefined) });
+  const setAnnual = (l: BudgetLine, v: number) => { setFixed(f => ({ ...f, [keyOf(l)]: [] })); upd(keyOf(l), { planned: phase(v, sum(l.planned) > 0 ? l.planned : undefined) }); };
+  // months typed in by hand per line (kept while balancing the others); auto-balance keeps the annual total
+  const [fixedM, setFixed] = useState<Record<string, number[]>>({}), [autoBal, setAutoBal] = useState(true);
+  const setMonth = (l: BudgetLine, i: number, v: number) => {
+    const k = keyOf(l), fx = fixedM[k] || [];
+    const b = autoBal && sum(l.planned) > 0 ? balanceMonth(l.planned, i, v, fx) : null;
+    if (autoBal && sum(l.planned) > 0 && !b) toast('No other month left to balance — the annual amount changes', { id: 'bal' });
+    const p = b || l.planned.map((x, m) => (m === i ? v : x));
+    setFixed(f => ({ ...f, [k]: [...new Set([...fx, i])] })); upd(k, { planned: p });
+  };
+  const spreadEqual = (types: BudgetType[]) => {
+    const ls = lines.filter(l => types.includes(l.type) && sum(l.planned) > 0);
+    const what = types.length === 1 ? `all ${ls.length} ${TYPE_LABEL[types[0]].toLowerCase()} line(s)` : `all ${ls.length} fixed and variable line(s)`;
+    if (!ls.length) { toast('No lines with an amount'); return; }
+    if (!window.confirm(`Spread ${what} equally over the 12 months?\n\nThe annual amounts stay the same. You can still change any month by hand afterwards. Nothing is saved until you press Save changes.`)) return;
+    setLines(x => x.map(l => ls.includes(l) ? { ...l, planned: phase(sum(l.planned)) } : l));
+    setFixed(f => { const n = { ...f }; ls.forEach(l => { delete n[keyOf(l)]; }); return n; });
+    setDirty(true); toast.success('Spread equally — check, then Save changes');
+  };
   const save = async () => {
     setSaving(true);
     try { const d = await apiFetch(`/api/budget/${doc.year}`, { method: 'PUT', body: JSON.stringify({ ...hdr, lines: lines.map(({ key, ...l }) => l) }) }); onSaved(d); toast.success('Budget saved'); }
@@ -383,6 +401,7 @@ function Plan({ doc, canEdit, onSaved }: { doc: BudgetDoc; canEdit: boolean; onS
           Lines <b>{fmt(tot)}</b> + contingency <b>{fmt(cont)}</b><div style={{ fontSize: 16, fontWeight: 800, color: '#0F172A' }}>{doc.currency} {fmt(tot + cont)}</div>
           {doc.basedOn && <div style={{ fontSize: 11, color: '#94A3B8' }}>Based on: {doc.basedOn}</div>}
         </div>
+        {editable && <button onClick={() => spreadEqual(['fixed', 'variable'])} title="Fixed and variable lines: same amount every month (projects keep their schedule)" style={btn('#fff', '#C7D2FE', '#4338CA')}><Equal size={13}/> Spread equally (all months)</button>}
         {canEdit && <button disabled={!dirty || saving} onClick={save} style={{ ...btn(dirty ? '#1D4ED8' : '#fff', dirty ? '#1D4ED8' : '#CBD5E1', dirty ? '#fff' : '#94A3B8') }}><Save size={13}/> {saving ? 'Saving…' : dirty ? 'Save changes' : 'Saved'}</button>}
       </div>
 
@@ -392,6 +411,7 @@ function Plan({ doc, canEdit, onSaved }: { doc: BudgetDoc; canEdit: boolean; onS
             <span style={{ width: 11, height: 11, borderRadius: 3, background: TYPE_COLOR[t] }}/>
             <b style={{ fontSize: 14, color: '#1E293B' }}>{TYPE_LABEL[t]} budget</b>
             <span style={{ fontSize: 11.5, color: '#94A3B8' }}>{TYPE_HELP[t]}</span>
+            {editable && ls.length > 0 && <button onClick={() => spreadEqual([t])} title={`Same amount every month for each ${TYPE_LABEL[t].toLowerCase()} line`} style={{ ...btn('#fff', '#CBD5E1', '#334155'), padding: '3px 9px', fontSize: 11.5 }}><Equal size={12}/> Spread equally</button>}
             <span style={{ marginLeft: 'auto', fontSize: 13, fontWeight: 800 }}>{fmt(st)} <span style={{ fontWeight: 400, color: '#64748B', fontSize: 11.5 }}>({tot ? (st / tot * 100).toFixed(1) : 0}%{sp ? ` · last year actual ${fmt(sp)}` : ''})</span></span>
           </div>
           <div style={{ overflowX: 'auto' }}>
@@ -418,9 +438,14 @@ function Plan({ doc, canEdit, onSaved }: { doc: BudgetDoc; canEdit: boolean; onS
                   {open === k && <tr><td/><td colSpan={editable ? 10 : 9} style={{ padding: '8px 8px 12px', background: '#F8FAFC', borderBottom: '1px solid #E2E8F0' }}>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'flex-end' }}>
                       {MONTHS.map((mo, i) => <label key={mo} style={{ display: 'flex', flexDirection: 'column', fontSize: 10.5, color: '#64748B', fontWeight: 700, width: 74 }}>{mo}
-                        {editable ? <input type="number" min={0} value={l.planned[i] || ''} placeholder="0" onChange={e => { const p = [...l.planned]; p[i] = Math.max(0, Number(e.target.value) || 0); upd(k, { planned: p }); }} style={{ ...inp, textAlign: 'right', padding: '4px 5px' }}/>
+                        {editable ? <input type="number" min={0} value={l.planned[i] || ''} placeholder="0" title={(fixedM[k] || []).includes(i) ? 'Set by hand' : ''} onChange={e => setMonth(l, i, Math.max(0, Number(e.target.value) || 0))} style={{ ...inp, textAlign: 'right', padding: '4px 5px', ...((fixedM[k] || []).includes(i) ? { borderColor: '#1D4ED8', background: '#EFF6FF', fontWeight: 700 } : {}) }}/>
                           : <span style={{ fontSize: 12, color: '#1E293B', textAlign: 'right' }}>{fmt(l.planned[i])}</span>}</label>)}
-                      {editable && <Schedule annual={a} onApply={p => upd(k, { planned: p })}/>}
+                      {editable && <Schedule annual={a} onApply={p => { setFixed(f => ({ ...f, [k]: [] })); upd(k, { planned: p }); }}/>}
+                      {editable && <div style={{ flexBasis: '100%', display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', fontSize: 11.5, color: '#475569' }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}><input type="checkbox" checked={autoBal} onChange={e => setAutoBal(e.target.checked)}/> Keep annual {fmt(a)} — when I change a month, balance the other months automatically</label>
+                        {(fixedM[k] || []).length > 0 && <span style={{ color: '#1D4ED8' }}>Set by hand: {(fixedM[k] || []).slice().sort((x, y) => x - y).map(m => MONTHS[m]).join(', ')}</span>}
+                        <button onClick={() => { setFixed(f => ({ ...f, [k]: [] })); upd(k, { planned: phase(a) }); }} disabled={!a} style={{ ...btn('#fff', '#CBD5E1', '#334155'), padding: '3px 9px', fontSize: 11.5 }}><Equal size={12}/> Equal every month</button>
+                      </div>}
                     </div>
                     <div style={{ marginTop: 8 }}>{editable ? <input value={l.remarks} onChange={e => upd(k, { remarks: e.target.value })} placeholder="Remarks / assumptions" style={{ ...inp, maxWidth: 520 }}/> : l.remarks && <span style={{ fontSize: 12, color: '#475569' }}>{l.remarks}</span>}</div>
                   </td></tr>}
