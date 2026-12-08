@@ -9,10 +9,11 @@ export type BudgetType = 'fixed' | 'variable' | 'project';
 export interface BudgetLine {
   _id?: string; key?: string; type: BudgetType; category: string; description: string; costCenter: string; owner: string;
   nature: 'OPEX' | 'CAPEX'; basis: string; projectRef: string; planned: number[]; actual: number[]; priorActual: number; remarks: string;
+  payFreq?: Freq; payStart?: number;
 }
 export interface BudgetDoc {
   _id?: string; year: number; status: 'draft' | 'submitted' | 'approved' | 'closed'; currency: string;
-  inflationPct: number; contingencyPct: number; amberPct: number; redPct: number; notes: string; basedOn: string;
+  inflationPct: number; contingencyPct: number; amberPct: number; redPct: number; roundTo?: number; notes: string; basedOn: string;
   lines: BudgetLine[]; history: { at: string; by: string; action: string; note: string; total: number }[];
   preparedBy: string; approvedBy: string; approvedAt?: string; updatedAt?: string;
 }
@@ -137,31 +138,50 @@ export const TEMPLATE_DESCRIPTIONS = new Set([
   'PPE, LOTO, arc-flash items', 'Courses, certification, authorisations',
 ]);
 
-// ── Payment schedule patterns (Budget plan → monthly phasing) ──
-export type Pattern = 'monthly' | 'monthly-from' | 'quarterly' | 'half-yearly' | 'yearly';
-export const PATTERNS: Array<[Pattern, string]> = [
-  ['monthly', 'Monthly (all 12 months)'], ['monthly-from', 'Monthly from start month to Dec'],
-  ['quarterly', 'Quarterly (every 3 months)'], ['half-yearly', 'Half-yearly (every 6 months)'], ['yearly', 'Once a year (one payment)'],
-];
-/** months (0–11) that get a payment; quarterly / half-yearly repeat from the start month through the year (Nov start → Nov, Feb, May, Aug) */
-export function patternMonths(p: Pattern, start: number): number[] {
-  const s = Math.min(11, Math.max(0, start));
-  if (p === 'monthly') return MONTHS.map((_, i) => i);
-  if (p === 'monthly-from') return MONTHS.map((_, i) => i).filter(i => i >= s);
-  const step = p === 'quarterly' ? 3 : p === 'half-yearly' ? 6 : 12;
+// ── Payment frequency (Budget plan): how often a line is paid → which months, in round amounts ──
+export type Freq = 'monthly' | 'quarterly' | 'half-yearly' | 'yearly';
+export const FREQS: Array<[Freq, string]> = [['monthly', 'Monthly'], ['quarterly', 'Every 3 months'], ['half-yearly', 'Half-yearly'], ['yearly', 'Once a year']];
+export const ROUNDS = [1, 10, 100, 1000];
+/** payment months (0–11). Monthly = start month to Dec; the others repeat through the year (Nov start → Feb, May, Aug, Nov) */
+export function freqMonths(f: Freq, start: number): number[] {
+  const s = Math.min(11, Math.max(0, start || 0));
+  if (f === 'monthly') return MONTHS.map((_, i) => i).filter(i => i >= s);
+  const step = f === 'quarterly' ? 3 : f === 'half-yearly' ? 6 : 12;
   return Array.from({ length: 12 / step }, (_, k) => (s + k * step) % 12).sort((a, b) => a - b);
 }
-export const patternShape = (p: Pattern, start: number) => { const m = patternMonths(p, start); return MONTHS.map((_, i) => (m.includes(i) ? 1 : 0)); };
+/** equal payments rounded to `step` over `months`; the last payment takes the difference so the total stays exact */
+export function phaseRound(total: number, months: number[], step: number): number[] {
+  const out = Array(12).fill(0), n = months.length; if (!n) return out;
+  // a smaller line can't take a big round step (11 × 3,000 + 7,584): step down 1000 → 100 → 10 → 1 until the last payment is close
+  for (let st = Math.max(1, step || 1); ; st = Math.max(1, Math.floor(st / 10))) {
+    let each = Math.round(total / n / st) * st;
+    if (each * (n - 1) > total) each = Math.floor(total / n / st) * st;
+    const last = Math.round(total) - each * (n - 1);
+    if (st === 1 || Math.abs(last - each) <= Math.max(1, each * 0.1)) { months.forEach(m => { out[m] = each; }); out[months[n - 1]] = last; return out; }
+  }
+}
+export const linePhase = (total: number, l: { payFreq?: Freq; payStart?: number }, step: number) => phaseRound(total, freqMonths(l.payFreq || 'monthly', l.payStart || 0), step);
+/** best guess of the frequency of an existing month plan (older lines saved before the setting existed) */
+export function inferFreq(planned: number[]): { payFreq: Freq; payStart: number } {
+  const nz = planned.map((v, i) => (v ? i : -1)).filter(i => i >= 0);
+  for (const f of ['yearly', 'half-yearly', 'quarterly'] as Freq[]) if (nz.length && JSON.stringify(freqMonths(f, nz[0])) === JSON.stringify(nz)) return { payFreq: f, payStart: nz[0] };
+  return { payFreq: 'monthly', payStart: nz.length && nz.every((m, i) => m === nz[0] + i) && nz[nz.length - 1] === 11 ? nz[0] : 0 };
+}
+/** "4 × 111,000" when the payments are equal (last one may differ by the rounding), otherwise null */
+export function perPayment(planned: number[]): { n: number; each: number } | null {
+  const v = planned.filter(x => x); if (!v.length) return null;
+  const first = v[0]; return v.slice(0, -1).every(x => x === first) && Math.abs(v[v.length - 1] - first) <= Math.max(1, first * 0.1) ? { n: v.length, each: first } : null;
+}
 
-/** Change month i to v but keep the annual total: the difference is spread equally over the months not fixed by hand
- *  (`fixed` = months already typed in). Returns null when it can't be balanced (no free month left or v too large). */
-export function balanceMonth(planned: number[], i: number, v: number, fixed: number[]): number[] | null {
+/** Change month i to v but keep the annual total: the difference is spread over the other payment months not set by hand
+ *  (rounded to `step`). Returns null when it can't be balanced (no free month left or v too large). */
+export function balanceMonth(planned: number[], i: number, v: number, fixed: number[], payMonths: number[], step = 1): number[] | null {
   const annual = sum(planned), keep = new Set(fixed.filter(m => m !== i));
-  const free = MONTHS.map((_, m) => m).filter(m => m !== i && !keep.has(m));
+  let free = payMonths.filter(m => m !== i && !keep.has(m));
+  if (!free.length) free = MONTHS.map((_, m) => m).filter(m => m !== i && !keep.has(m) && planned[m] > 0);
   const rest = annual - v - sum([...keep].map(m => planned[m] || 0));
   if (!free.length || rest < 0) return null;
-  const out = [...planned]; out[i] = v;
-  const each = Math.floor(rest / free.length);
-  free.forEach(m => { out[m] = each; }); out[free[free.length - 1]] += rest - each * free.length;
+  const spread = phaseRound(rest, free, step), out = [...planned];
+  MONTHS.forEach((_, m) => { if (m !== i && !keep.has(m)) out[m] = spread[m]; }); out[i] = v;
   return out;
 }

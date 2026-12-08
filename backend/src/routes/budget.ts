@@ -27,8 +27,29 @@ function cleanLine(l: any) {
     owner: str(l?.owner, 80), nature: l?.nature === 'CAPEX' ? 'CAPEX' : (type === 'project' && l?.nature !== 'OPEX' ? 'CAPEX' : 'OPEX'),
     basis: str(l?.basis, 200), projectRef: str(l?.projectRef, 40), planned: twelve(l?.planned), actual: twelve(l?.actual),
     priorActual: num(l?.priorActual), remarks: str(l?.remarks, 300),
+    payFreq: FREQS.includes(l?.payFreq) ? l.payFreq : 'monthly', payStart: Math.min(11, Math.max(0, Math.round(num(l?.payStart)))),
   };
 }
+
+// Payment months for a frequency + first payment month (monthly = start month to Dec; others repeat through the year)
+const FREQS = ['monthly', 'quarterly', 'half-yearly', 'yearly'];
+function freqMonths(freq: string, start: number) {
+  if (freq === 'monthly') return Array.from({ length: 12 - start }, (_, i) => start + i);
+  const step = freq === 'quarterly' ? 3 : freq === 'half-yearly' ? 6 : 12;
+  return Array.from({ length: 12 / step }, (_, k) => (start + k * step) % 12).sort((a, b) => a - b);
+}
+// equal payments rounded to `step`; the last payment takes the difference so the total stays exact
+function phaseRound(total: number, months: number[], step: number) {
+  const out = Array(12).fill(0), n = months.length; if (!n) return out;
+  // a smaller line can't take a big round step (11 × 3,000 + 7,584): step down 1000 → 100 → 10 → 1 until the last payment is close
+  for (let st = Math.max(1, step || 1); ; st = Math.max(1, Math.floor(st / 10))) {
+    let each = Math.round(total / n / st) * st;
+    if (each * (n - 1) > total) each = Math.floor(total / n / st) * st;
+    const last = Math.round(total) - each * (n - 1);
+    if (st === 1 || Math.abs(last - each) <= Math.max(1, each * 0.1)) { months.forEach(m => { out[m] = each; }); out[months[n - 1]] = last; return out; }
+  }
+}
+const ROUNDS = [1, 10, 100, 1000];
 
 // Spread an annual amount over 12 months, following a shape (or evenly); whole dirhams, total kept exact.
 function phase(total: number, shape?: number[]) {
@@ -100,14 +121,14 @@ router.post('/', MANAGE, async (req: Request, res: Response) => {
   const uplift = Math.max(-50, Math.min(100, num(b.upliftPct)));
   const includeProjects = !!b.includeProjects;
   let lines: any[] = [], basedOn = '';
-  let inflationPct = 3, contingencyPct = 5, amberPct = 5, redPct = 10;
+  let inflationPct = 3, contingencyPct = 5, amberPct = 5, redPct = 10, roundTo = 100;
 
   if (method === 'template') { lines = TEMPLATE.map(([type, category, description]) => cleanLine({ type, category, description })); basedOn = 'E&I template'; }
   else if (method !== 'empty') {
     const fromYear = yearOf(b.fromYear) || year - 1;
     const src: any = await Budget.findOne({ year: fromYear }).lean();
     if (!src) return res.status(400).json({ message: `There is no ${fromYear} budget to start from` });
-    ({ inflationPct, contingencyPct, amberPct, redPct } = src);
+    ({ inflationPct, contingencyPct, amberPct, redPct } = src); roundTo = src.roundTo ?? 100;
     // months with actuals entered in the source year (to annualise a year that is still running)
     const filled = Math.max(0, ...src.lines.map((l: any) => { let k = 0; l.actual.forEach((v: number, i: number) => { if (v) k = i + 1; }); return k; }));
     const older: any[] = method === 'avg3' ? await Budget.find({ year: { $in: [fromYear - 1, fromYear - 2] } }).lean() : [];
@@ -122,12 +143,12 @@ router.post('/', MANAGE, async (req: Request, res: Response) => {
         base = vals.reduce((s, v) => s + v, 0) / vals.length;
       }
       const total = Math.round(base * (1 + uplift / 100));
-      lines.push(cleanLine({ ...l, _id: undefined, planned: phase(total, l.planned), actual: [], priorActual: Math.round(act) }));
+      lines.push(cleanLine({ ...l, _id: undefined, planned: l.payFreq ? phaseRound(total, freqMonths(l.payFreq, l.payStart || 0), roundTo) : phase(total, l.planned), actual: [], priorActual: Math.round(act) }));
     }
     const label = { budget: 'budget', actual: filled === 0 ? 'budget (no actuals entered yet)' : filled < 12 ? `actual (Jan–${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][filled - 1]} annualised)` : 'actual', avg3: filled === 0 ? 'budget (no actuals entered yet)' : '3-year average actual' }[method as 'budget' | 'actual' | 'avg3'];
     basedOn = `${fromYear} ${label} ${uplift >= 0 ? '+' : ''}${uplift}%${includeProjects ? ' (projects included)' : ''}`;
   }
-  const doc = await Budget.create({ year, lines, basedOn, inflationPct, contingencyPct, amberPct, redPct, preparedBy: who(req),
+  const doc = await Budget.create({ year, lines, basedOn, inflationPct, contingencyPct, amberPct, redPct, roundTo, preparedBy: who(req),
     history: [{ at: new Date(), by: who(req), action: 'Created', note: basedOn, total: sum(lines.map(lineTotal)) }] });
   res.status(201).json(doc);
 });
@@ -144,6 +165,7 @@ router.put('/:year', MANAGE, async (req: Request, res: Response) => {
   if (!locked) {
     if (b.inflationPct !== undefined) doc.inflationPct = Math.max(-50, Math.min(100, num(b.inflationPct)));
     if (b.contingencyPct !== undefined) doc.contingencyPct = Math.max(0, Math.min(50, num(b.contingencyPct)));
+    if (b.roundTo !== undefined && ROUNDS.includes(num(b.roundTo))) (doc as any).roundTo = num(b.roundTo);
     if (Array.isArray(b.lines)) {
       if (b.lines.length > 500) return res.status(400).json({ message: 'Too many lines (max 500)' });
       // actuals are kept from the saved lines — they are changed only from Monthly tracking
