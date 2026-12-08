@@ -76,7 +76,7 @@ export function yearCalc(doc: BudgetDoc, m: number) {
   const all = zero(), byType: Record<BudgetType, Totals> = { fixed: zero(), variable: zero(), project: zero() };
   const byCat = new Map<string, Totals & { type: BudgetType }>();
   const lines = doc.lines.map(l => { const c = lineCalc(l, m, doc.amberPct, doc.redPct); add(all, l, c); add(byType[l.type], l, c);
-    const k = `${l.type}|${l.category || 'Other'}`; if (!byCat.has(k)) byCat.set(k, { ...zero(), type: l.type }); add(byCat.get(k)!, l, c); return { line: l, c }; });
+    const k = `${l.type}|${l.category || NO_CATEGORY}`; if (!byCat.has(k)) byCat.set(k, { ...zero(), type: l.type }); add(byCat.get(k)!, l, c); return { line: l, c }; });
   const monthly = MONTHS.map((_, i) => ({ month: MONTHS[i], budget: sum(doc.lines.map(l => l.planned[i] || 0)), actual: sum(doc.lines.map(l => l.actual[i] || 0)),
     ...Object.fromEntries(TYPES.map(t => [t, sum(doc.lines.filter(l => l.type === t).map(l => l.planned[i] || 0))])) as Record<BudgetType, number> }));
   const contingency = (all.annual * (doc.contingencyPct || 0)) / 100;
@@ -105,3 +105,34 @@ export function benchmarkChecks(doc: BudgetDoc, m: number, prev?: YearSummary): 
   out.push({ label: 'Budget approved', state: ['approved', 'closed'].includes(doc.status) ? 'pass' : doc.status === 'submitted' ? 'warn' : 'fail', value: doc.status, hint: 'Approved by the Manager before the year starts' });
   return out;
 }
+
+// ── Categories (dropdown) — Description is the item itself (e.g. "AMC - UPS"), Category groups items for reports ──
+export const CATEGORIES: Record<BudgetType, string[]> = {
+  fixed: ['AMC contracts', 'Contract manpower', 'Calibration contracts', 'Software & licences', 'Long-term rentals', 'Statutory inspections', 'Insurance'],
+  variable: ['Spare parts', 'Consumables', 'Breakdown repairs', 'Outsource jobs', 'Tools & instruments', 'PPE & safety', 'Training', 'Short-term rentals', 'Utilities'],
+  project: ['Electrical', 'Instrumentation', 'Automation', 'Energy saving', 'Safety upgrade', 'Infrastructure'],
+};
+export const NO_CATEGORY = '(No category)';
+const GUESS: Array<[RegExp, string]> = [
+  [/\bamc\b|maintenance contract/i, 'AMC contracts'], [/manpower|technician|helper/i, 'Contract manpower'], [/calibrat/i, 'Calibration contracts'],
+  [/licen[cs]e|software|subscription/i, 'Software & licences'], [/insurance/i, 'Insurance'], [/inspection|statutory|third.?party/i, 'Statutory inspections'],
+  [/spare/i, 'Spare parts'], [/consumab|lugs?\b|tapes?\b/i, 'Consumables'], [/repair|rewind|breakdown/i, 'Breakdown repairs'], [/outsourc|contractor|on.?call/i, 'Outsource jobs'],
+  [/\btools?\b|test instrument/i, 'Tools & instruments'], [/\bppe\b|loto|arc.?flash/i, 'PPE & safety'], [/training|course|certification/i, 'Training'],
+  [/power bill|electricity|utility|diesel|water/i, 'Utilities'],
+  [/plc|scada|automation|\bdcs\b|drive|vfd/i, 'Automation'], [/instrumentation|transmitter|analy[sz]er/i, 'Instrumentation'], [/\bled\b|energy|saving|solar/i, 'Energy saving'],
+  [/fire|safety/i, 'Safety upgrade'], [/civil|building|infra/i, 'Infrastructure'], [/electric|\bmcc\b|panel|cable|transformer/i, 'Electrical'],
+  [/rent/i, 'Long-term rentals'],
+];
+/** best standard category for an item name (within the line's type), '' if none fits */
+export function guessCategory(text: string, type: BudgetType): string {
+  const hits = GUESS.filter(([re]) => re.test(text)).map(([, c]) => c === 'Long-term rentals' && type === 'variable' ? 'Short-term rentals' : c);
+  return hits.find(c => CATEGORIES[type].includes(c)) || '';
+}
+
+/** descriptions of the E&I template lines (backend routes/budget.ts) — generic text, not an item name */
+export const TEMPLATE_DESCRIPTIONS = new Set([
+  'Annual maintenance contracts (DG, UPS, HVAC, fire alarm, lifts…)', 'Outsourced technicians / helpers on monthly contract', 'Instrument calibration — yearly contract',
+  'SCADA / PLC / CMMS licences and subscriptions', 'Equipment on monthly rent', 'Third-party inspections, certificates, insurance', 'Electrical & instrumentation spares',
+  'Cables, lugs, tapes, cleaning and small items', 'External repairs, rewinding, service visits', 'On-call contractor jobs', 'New / replacement tools and test instruments',
+  'PPE, LOTO, arc-flash items', 'Courses, certification, authorisations',
+]);
