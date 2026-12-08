@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import Budget, { BUDGET_TYPES } from '../models/Budget';
 import PurchasePO from '../models/PurchasePO';
+import Employee from '../models/Employee';
 import { authorize } from '../middleware/auth';
 
 // /api/budget — E&I yearly budget (Fixed / Variable / Project), monthly actuals, year-on-year roll-over.
@@ -25,7 +26,7 @@ function cleanLine(l: any) {
     ...(l?._id && /^[0-9a-f]{24}$/i.test(String(l._id)) ? { _id: String(l._id) } : {}),
     type, category: str(l?.category, 80), description: str(l?.description, 200), costCenter: str(l?.costCenter, 80),
     owner: str(l?.owner, 80), nature: l?.nature === 'CAPEX' ? 'CAPEX' : (type === 'project' && l?.nature !== 'OPEX' ? 'CAPEX' : 'OPEX'),
-    basis: str(l?.basis, 200), projectRef: str(l?.projectRef, 40), planned: twelve(l?.planned), actual: twelve(l?.actual),
+    basis: str(l?.basis, 200), poNumber: str(l?.poNumber, 60), projectRef: str(l?.projectRef, 40), planned: twelve(l?.planned), actual: twelve(l?.actual),
     priorActual: num(l?.priorActual), remarks: str(l?.remarks, 300),
     payFreq: FREQS.includes(l?.payFreq) ? l.payFreq : 'monthly', payStart: Math.min(11, Math.max(0, Math.round(num(l?.payStart)))),
   };
@@ -83,6 +84,21 @@ const summary = (b: any) => {
   t.total = t.fixed + t.variable + t.project;
   return t;
 };
+
+// ── names for the Owner dropdown: active staff only, name + designation (no photos or personal data) ──
+// ── purchase orders for the PO number field (suggestions): not cancelled, newest first ──
+router.get('/pos', async (_req: Request, res: Response) => {
+  const rows: any[] = await PurchasePO.find({ status: { $ne: 'cancelled' } }, { poNo: 1, poDate: 1, vendor: 1, totalValue: 1, createdAt: 1 }).lean();
+  res.json(rows.filter(p => p.poNo).map(p => ({ poNo: String(p.poNo), vendor: p.vendor || '', value: Math.round(Number(p.totalValue) || 0), date: p.poDate || '' }))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 1000));
+});
+
+router.get('/people', async (_req: Request, res: Response) => {
+  const rows: any[] = await Employee.find({}, 'name designation section status').lean();
+  res.json(rows.filter(e => e.name && !['resigned', 'suspended'].includes(e.status))
+    .map(e => ({ name: String(e.name).trim(), designation: e.designation || '', section: e.section || '' }))
+    .sort((a, b) => a.name.localeCompare(b.name)));
+});
 
 // ── list of years (for the year picker and year-on-year) ──
 router.get('/', async (_req: Request, res: Response) => {
@@ -143,7 +159,7 @@ router.post('/', MANAGE, async (req: Request, res: Response) => {
         base = vals.reduce((s, v) => s + v, 0) / vals.length;
       }
       const total = Math.round(base * (1 + uplift / 100));
-      lines.push(cleanLine({ ...l, _id: undefined, planned: l.payFreq ? phaseRound(total, freqMonths(l.payFreq, l.payStart || 0), roundTo) : phase(total, l.planned), actual: [], priorActual: Math.round(act) }));
+      lines.push(cleanLine({ ...l, _id: undefined, poNumber: '', planned: l.payFreq ? phaseRound(total, freqMonths(l.payFreq, l.payStart || 0), roundTo) : phase(total, l.planned), actual: [], priorActual: Math.round(act) }));
     }
     const label = { budget: 'budget', actual: filled === 0 ? 'budget (no actuals entered yet)' : filled < 12 ? `actual (Jan–${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][filled - 1]} annualised)` : 'actual', avg3: filled === 0 ? 'budget (no actuals entered yet)' : '3-year average actual' }[method as 'budget' | 'actual' | 'avg3'];
     basedOn = `${fromYear} ${label} ${uplift >= 0 ? '+' : ''}${uplift}%${includeProjects ? ' (projects included)' : ''}`;
