@@ -15,7 +15,8 @@ const BudgetLineSchema = new Schema({
   costCenter:  { type: String, default: '' },     // area / plant section
   owner:       { type: String, default: '' },
   nature:      { type: String, enum: ['OPEX', 'CAPEX'], default: 'OPEX' },
-  basis:       { type: String, default: '' },     // how the amount was worked out (driver, quote, last year…)
+  basis:       { type: String, default: '' },     // (old) how the amount was worked out — now written in Remarks
+  poNumber:    { type: String, default: '' },     // purchase order for this line (Purchase POs or typed)
   projectRef:  { type: String, default: '' },     // Projects module number, for project lines
   planned:     months,                            // budget per month (Jan..Dec)
   actual:      months,                            // actual spend per month

@@ -8,7 +8,7 @@
 export type BudgetType = 'fixed' | 'variable' | 'project';
 export interface BudgetLine {
   _id?: string; key?: string; type: BudgetType; category: string; description: string; costCenter: string; owner: string;
-  nature: 'OPEX' | 'CAPEX'; basis: string; projectRef: string; planned: number[]; actual: number[]; priorActual: number; remarks: string;
+  nature: 'OPEX' | 'CAPEX'; basis: string; poNumber?: string; projectRef: string; planned: number[]; actual: number[]; priorActual: number; remarks: string;
   payFreq?: Freq; payStart?: number;
 }
 export interface BudgetDoc {
@@ -99,8 +99,8 @@ export function benchmarkChecks(doc: BudgetDoc, m: number, prev?: YearSummary): 
   out.push({ label: 'Fixed costs share', state: fixedShare <= 60 ? 'pass' : fixedShare <= 75 ? 'warn' : 'fail', value: `${fixedShare.toFixed(0)}%`, hint: 'Fixed above ~60% leaves little room to save — review contracts at renewal' });
   const noOwner = doc.lines.filter(l => sum(l.planned) > 0 && !l.owner.trim()).length;
   out.push({ label: 'Every line has an owner', state: noOwner ? (noOwner <= 2 ? 'warn' : 'fail') : 'pass', value: noOwner ? `${noOwner} without owner` : 'all lines', hint: 'One accountable person per cost line' });
-  const noBasis = doc.lines.filter(l => l.type !== 'fixed' && sum(l.planned) > 0 && !l.basis.trim()).length;
-  out.push({ label: 'Variable / project lines have a basis', state: noBasis ? (noBasis <= 2 ? 'warn' : 'fail') : 'pass', value: noBasis ? `${noBasis} without basis` : 'all lines', hint: 'Driver-based budgeting: quantity × rate, quote or last year actual' });
+  const noBasis = doc.lines.filter(l => l.type !== 'fixed' && sum(l.planned) > 0 && !(l.basis || '').trim() && !(l.remarks || '').trim() && !(l.poNumber || '').trim()).length;
+  out.push({ label: 'Variable / project lines explained', state: noBasis ? (noBasis <= 2 ? 'warn' : 'fail') : 'pass', value: noBasis ? `${noBasis} without remark / PO` : 'all lines', hint: 'Each line has a remark on how it was worked out (quantity × rate, quote, last year + %) or a PO number' });
   const now = new Date(), expect = doc.year < now.getFullYear() ? 12 : doc.year === now.getFullYear() ? now.getMonth() : 0, last = lastActualMonth(doc.lines);
   if (expect > 0) out.push({ label: 'Actuals up to date', state: last >= expect ? 'pass' : last >= expect - 1 ? 'warn' : 'fail', value: last ? `to ${MONTHS[last - 1]}` : 'none', hint: `Close each month by entering actuals (expected to ${MONTHS[expect - 1]})` });
   out.push({ label: 'Budget approved', state: ['approved', 'closed'].includes(doc.status) ? 'pass' : doc.status === 'submitted' ? 'warn' : 'fail', value: doc.status, hint: 'Approved by the Manager before the year starts' });
