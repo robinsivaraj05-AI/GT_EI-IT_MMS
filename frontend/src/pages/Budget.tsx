@@ -326,13 +326,33 @@ function CategorySelect({ type, value, used, onChange }: { type: BudgetType; val
   );
 }
 
+// Basis = how the annual amount was worked out, so management can check it and next year it can be repeated
+const BASIS_HELP = 'How the annual amount was worked out, e.g. contract / PO value, quotation number, quantity × rate, or last year actual + %. Management can check the figure, and next year the same basis is re-used.';
+const BASIS_EG: Record<BudgetType, string> = { fixed: 'e.g. Contract 4 visits × 5,000', variable: 'e.g. 12 motors × 4,500 / last yr + 5%', project: 'e.g. Quotation Q-1234' };
+
+// Owner: pick from the active employees (name saved as text); a name that is not in the list is kept and shown
+export interface Person { name: string; designation: string; section: string }
+function OwnerSelect({ value, people, onChange }: { value: string; people: Person[]; onChange: (v: string) => void }) {
+  const known = people.some(p => p.name === value);
+  return (
+    <select value={value} onChange={e => { const v = e.target.value; if (v !== '__other') return onChange(v); const n = (window.prompt('Owner name (not in the employee list)', value) || '').trim().slice(0, 80); if (n) onChange(n); }}
+      style={{ ...inp, color: value ? '#1E293B' : '#94A3B8' }} title={people.find(p => p.name === value)?.designation || (value && !known ? 'Not in the employee list' : 'Who is accountable for this line')}>
+      <option value="">— Select —</option>
+      {value && !known && <optgroup label="Not in the employee list"><option value={value}>{value}</option></optgroup>}
+      {[...new Set(people.map(p => p.designation || 'Other staff'))].sort().map(d => <optgroup key={d} label={d}>{people.filter(p => (p.designation || 'Other staff') === d).map(p => <option key={p.name} value={p.name}>{p.name}</option>)}</optgroup>)}
+      <option value="__other">+ Other name…</option>
+    </select>
+  );
+}
+
 // ────────────────────────────── Budget plan ──────────────────────────────
 function Plan({ doc, canEdit, onSaved }: { doc: BudgetDoc; canEdit: boolean; onSaved: (d: BudgetDoc) => void }) {
   const locked = ['approved', 'closed'].includes(doc.status), editable = canEdit && !locked;
   const [lines, setLines] = useState<BudgetLine[]>(() => doc.lines.map(withFreq));
   const [hdr, setHdr] = useState({ inflationPct: doc.inflationPct, contingencyPct: doc.contingencyPct, amberPct: doc.amberPct, redPct: doc.redPct, roundTo: doc.roundTo ?? 100 });
   const [open, setOpen] = useState<string>(''), [dirty, setDirty] = useState(false), [saving, setSaving] = useState(false);
-  const [projects, setProjects] = useState<any[] | null>(null);
+  const [projects, setProjects] = useState<any[] | null>(null), [people, setPeople] = useState<Person[]>([]);
+  useEffect(() => { if (editable) apiFetch('/api/budget/people').then(r => setPeople(Array.isArray(r) ? r : [])).catch(() => {}); }, [editable]);
   useEffect(() => { setLines(doc.lines.map(withFreq)); setHdr({ inflationPct: doc.inflationPct, contingencyPct: doc.contingencyPct, amberPct: doc.amberPct, redPct: doc.redPct, roundTo: doc.roundTo ?? 100 }); setDirty(false); }, [doc]);
   useEffect(() => { if (!dirty) return; const h = (e: BeforeUnloadEvent) => { e.preventDefault(); }; window.addEventListener('beforeunload', h); return () => window.removeEventListener('beforeunload', h); }, [dirty]);
 
@@ -406,6 +426,8 @@ function Plan({ doc, canEdit, onSaved }: { doc: BudgetDoc; canEdit: boolean; onS
         {canEdit && <button disabled={!dirty || saving} onClick={save} style={{ ...btn(dirty ? '#1D4ED8' : '#fff', dirty ? '#1D4ED8' : '#CBD5E1', dirty ? '#fff' : '#94A3B8') }}><Save size={13}/> {saving ? 'Saving…' : dirty ? 'Save changes' : 'Saved'}</button>}
       </div>
 
+      {editable && <div data-help="basis" style={{ padding: '9px 12px', borderRadius: 10, background: '#F8FAFC', border: '1px solid #E2E8F0', fontSize: 12, color: '#475569', display: 'flex', gap: 8, alignItems: 'flex-start' }}><Info size={14} style={{ flexShrink: 0, marginTop: 1, color: '#64748B' }}/>
+        <span><b>Owner</b> — the person accountable for the line (pick from the employee list). <b>Basis</b> — how the annual amount was worked out, so management can check the figure and next year it can be repeated: contract / PO value, quotation number, quantity × rate (e.g. <i>12 motors × 4,500</i>) or last year actual + % (e.g. <i>2026 actual + 5%</i>).</span></div>}
       {TYPES.map(t => { const ls = lines.filter(l => l.type === t), st = sum(ls.map(l => sum(l.planned))), sp = sum(ls.map(l => l.priorActual || 0)); return (
         <div key={t} className="glass-card" style={card}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
@@ -419,7 +441,7 @@ function Plan({ doc, canEdit, onSaved }: { doc: BudgetDoc; canEdit: boolean; onS
             <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 980 }}>
               <thead><tr>
                 <th style={{ ...th, width: 22 }}/><th style={{ ...th, textAlign: 'left', minWidth: 210 }}>Description</th><th style={{ ...th, textAlign: 'left', minWidth: 170 }}>Category <span style={{ fontWeight: 400, color: '#94A3B8' }}>(optional)</span></th>
-                <th style={{ ...th, textAlign: 'left', minWidth: 100 }}>Owner</th><th style={{ ...th, textAlign: 'left', minWidth: 150 }}>Basis / driver</th>
+                <th style={{ ...th, textAlign: 'left', minWidth: 150 }} title="The person accountable for this cost line">Owner</th><th style={{ ...th, textAlign: 'left', minWidth: 170 }} title={BASIS_HELP}>Basis <span style={{ fontWeight: 400, color: '#94A3B8' }}>(how worked out)</span> <Info size={11} style={{ verticalAlign: -1 }}/></th>
                 <th style={{ ...th, textAlign: 'left', minWidth: 92 }}>Nature</th><th style={{ ...th, textAlign: 'left', minWidth: 190 }} title="Choose how it is paid first; the months are worked out from it">Payment</th><th style={{ ...th, minWidth: 100 }}>Annual</th><th style={th}>Per payment</th><th style={th}>Last yr actual</th><th style={th}>Change</th>{editable && <th style={th}/>}
               </tr></thead>
               <tbody>
@@ -428,7 +450,8 @@ function Plan({ doc, canEdit, onSaved }: { doc: BudgetDoc; canEdit: boolean; onS
                     <td style={td}><button title="Monthly phasing" onClick={() => setOpen(open === k ? '' : k)} style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 0, color: '#64748B' }}>{open === k ? <ChevronDown size={14}/> : <ChevronRight size={14}/>}</button></td>
                     <td style={tdL}>{editable ? <input value={l.description} onChange={e => upd(k, { description: e.target.value })} style={inp} placeholder={t === 'fixed' ? 'e.g. AMC - UPS' : t === 'variable' ? 'e.g. VFD spares' : 'e.g. Furnace MCC replacement'}/> : <span style={{ whiteSpace: 'normal', fontWeight: 600 }}>{l.description || <span style={{ color: '#CBD5E1' }}>—</span>}{l.projectRef ? <span style={{ color: '#64748B', fontWeight: 400 }}> · {l.projectRef}</span> : null}</span>}</td>
                     <td style={tdL}>{editable ? <CategorySelect type={t} value={l.category} used={lines.filter(x => x.type === t).map(x => x.category)} onChange={v => upd(k, { category: v })}/> : <span style={{ color: l.category ? '#334155' : '#CBD5E1' }}>{l.category || '—'}</span>}</td>
-                    {(['owner', 'basis'] as const).map(f => <td key={f} style={tdL}>{editable ? <input value={l[f]} onChange={e => upd(k, { [f]: e.target.value })} style={inp} placeholder={f === 'basis' ? (t === 'variable' ? 'e.g. 12 motors × 4,500' : t === 'fixed' ? 'e.g. contract value' : 'e.g. quotation ref.') : ''}/> : <span style={{ whiteSpace: 'normal' }}>{l[f] || <span style={{ color: '#CBD5E1' }}>—</span>}</span>}</td>)}
+                    <td style={tdL}>{editable ? <OwnerSelect value={l.owner} people={people} onChange={v => upd(k, { owner: v })}/> : <span style={{ whiteSpace: 'normal' }}>{l.owner || <span style={{ color: '#CBD5E1' }}>—</span>}</span>}</td>
+                    <td style={tdL}>{editable ? <input value={l.basis} onChange={e => upd(k, { basis: e.target.value })} style={inp} title={BASIS_HELP} placeholder={BASIS_EG[t]}/> : <span style={{ whiteSpace: 'normal' }}>{l.basis || <span style={{ color: '#CBD5E1' }}>—</span>}</span>}</td>
                     <td style={tdL}>{editable ? <select value={l.nature} onChange={e => upd(k, { nature: e.target.value as 'OPEX' | 'CAPEX' })} style={inp}><option>OPEX</option><option>CAPEX</option></select> : l.nature}</td>
                     <td style={tdL}>{editable ? <div style={{ display: 'flex', gap: 4 }}>
                       <select value={fq} onChange={e => setPay(l, { payFreq: e.target.value as Freq })} style={{ ...inp, width: 'auto', flex: 1 }} title="How often it is paid">{FREQS.map(([v, x]) => <option key={v} value={v}>{x}</option>)}</select>

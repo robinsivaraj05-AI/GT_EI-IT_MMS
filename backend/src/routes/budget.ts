@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import Budget, { BUDGET_TYPES } from '../models/Budget';
 import PurchasePO from '../models/PurchasePO';
+import Employee from '../models/Employee';
 import { authorize } from '../middleware/auth';
 
 // /api/budget — E&I yearly budget (Fixed / Variable / Project), monthly actuals, year-on-year roll-over.
@@ -83,6 +84,14 @@ const summary = (b: any) => {
   t.total = t.fixed + t.variable + t.project;
   return t;
 };
+
+// ── names for the Owner dropdown: active staff only, name + designation (no photos or personal data) ──
+router.get('/people', async (_req: Request, res: Response) => {
+  const rows: any[] = await Employee.find({}, 'name designation section status').lean();
+  res.json(rows.filter(e => e.name && !['resigned', 'suspended'].includes(e.status))
+    .map(e => ({ name: String(e.name).trim(), designation: e.designation || '', section: e.section || '' }))
+    .sort((a, b) => a.name.localeCompare(b.name)));
+});
 
 // ── list of years (for the year picker and year-on-year) ──
 router.get('/', async (_req: Request, res: Response) => {
