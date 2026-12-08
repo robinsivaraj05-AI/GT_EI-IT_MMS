@@ -136,3 +136,19 @@ export const TEMPLATE_DESCRIPTIONS = new Set([
   'Cables, lugs, tapes, cleaning and small items', 'External repairs, rewinding, service visits', 'On-call contractor jobs', 'New / replacement tools and test instruments',
   'PPE, LOTO, arc-flash items', 'Courses, certification, authorisations',
 ]);
+
+// ── Payment schedule patterns (Budget plan → monthly phasing) ──
+export type Pattern = 'monthly' | 'monthly-from' | 'quarterly' | 'half-yearly' | 'yearly';
+export const PATTERNS: Array<[Pattern, string]> = [
+  ['monthly', 'Monthly (all 12 months)'], ['monthly-from', 'Monthly from start month to Dec'],
+  ['quarterly', 'Quarterly (every 3 months)'], ['half-yearly', 'Half-yearly (every 6 months)'], ['yearly', 'Once a year (one payment)'],
+];
+/** months (0–11) that get a payment; quarterly / half-yearly repeat from the start month through the year (Nov start → Nov, Feb, May, Aug) */
+export function patternMonths(p: Pattern, start: number): number[] {
+  const s = Math.min(11, Math.max(0, start));
+  if (p === 'monthly') return MONTHS.map((_, i) => i);
+  if (p === 'monthly-from') return MONTHS.map((_, i) => i).filter(i => i >= s);
+  const step = p === 'quarterly' ? 3 : p === 'half-yearly' ? 6 : 12;
+  return Array.from({ length: 12 / step }, (_, k) => (s + k * step) % 12).sort((a, b) => a - b);
+}
+export const patternShape = (p: Pattern, start: number) => { const m = patternMonths(p, start); return MONTHS.map((_, i) => (m.includes(i) ? 1 : 0)); };

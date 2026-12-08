@@ -9,7 +9,7 @@ import { useAuth } from '../context/AuthContext';
 import { levelOf } from '../config/modules';
 import {
   type BudgetDoc, type BudgetLine, type BudgetType, type YearSummary, type Rag, MONTHS, TYPES, TYPE_LABEL, TYPE_HELP, TYPE_COLOR, C_BUDGET, C_ACTUAL,
-  STATUS_COLOR, RAG_LABEL, CATEGORIES, NO_CATEGORY, TEMPLATE_DESCRIPTIONS, guessCategory, sum, sumTo, fmt, fmtK, pct, phase, lastActualMonth, lineCalc, yearCalc, benchmarkChecks,
+  STATUS_COLOR, RAG_LABEL, CATEGORIES, NO_CATEGORY, PATTERNS, patternMonths, patternShape, type Pattern, TEMPLATE_DESCRIPTIONS, guessCategory, sum, sumTo, fmt, fmtK, pct, phase, lastActualMonth, lineCalc, yearCalc, benchmarkChecks,
 } from '../utils/budgetCalc';
 
 // E&I Budget: yearly plan (Fixed / Variable / Project) for management, monthly actual tracking,
@@ -313,6 +313,23 @@ function CategorySelect({ type, value, used, onChange }: { type: BudgetType; val
   );
 }
 
+// Payment schedule: pattern + starting month → spreads the annual amount over the payment months
+function Schedule({ annual, onApply }: { annual: number; onApply: (planned: number[]) => void }) {
+  const [pat, setPat] = useState<Pattern>('quarterly'), [start, setStart] = useState(0);
+  const months = patternMonths(pat, start), each = months.length ? annual / months.length : 0;
+  const needsStart = pat !== 'monthly';
+  return (
+    <div style={{ flexBasis: '100%', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', padding: '6px 8px', border: '1px solid #E2E8F0', borderRadius: 8, background: '#fff' }}>
+      <span style={{ fontSize: 11.5, fontWeight: 700, color: '#475569' }}>Payment schedule</span>
+      <select value={pat} onChange={e => setPat(e.target.value as Pattern)} style={{ ...inp, width: 'auto' }} title="How often it is paid">{PATTERNS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>
+      {needsStart && <label style={{ fontSize: 11.5, color: '#475569', display: 'flex', alignItems: 'center', gap: 4 }}>{pat === 'yearly' ? 'Month' : 'Starting'}
+        <select value={start} onChange={e => setStart(Number(e.target.value))} style={{ ...inp, width: 'auto' }}>{MONTHS.map((m, i) => <option key={m} value={i}>{m}</option>)}</select></label>}
+      <span style={{ fontSize: 11.5, color: '#64748B' }}>→ {months.map(i => MONTHS[i]).join(', ')}{annual ? ` · ${months.length} × ${fmt(each)}` : ''}</span>
+      <button onClick={() => onApply(phase(annual, patternShape(pat, start)))} disabled={!annual} title={annual ? '' : 'Enter the annual amount first'} style={{ ...btn('#1D4ED8', '#1D4ED8', '#fff'), padding: '4px 10px', opacity: annual ? 1 : 0.5 }}>Apply</button>
+    </div>
+  );
+}
+
 // ────────────────────────────── Budget plan ──────────────────────────────
 function Plan({ doc, canEdit, onSaved }: { doc: BudgetDoc; canEdit: boolean; onSaved: (d: BudgetDoc) => void }) {
   const locked = ['approved', 'closed'].includes(doc.status), editable = canEdit && !locked;
@@ -403,11 +420,7 @@ function Plan({ doc, canEdit, onSaved }: { doc: BudgetDoc; canEdit: boolean; onS
                       {MONTHS.map((mo, i) => <label key={mo} style={{ display: 'flex', flexDirection: 'column', fontSize: 10.5, color: '#64748B', fontWeight: 700, width: 74 }}>{mo}
                         {editable ? <input type="number" min={0} value={l.planned[i] || ''} placeholder="0" onChange={e => { const p = [...l.planned]; p[i] = Math.max(0, Number(e.target.value) || 0); upd(k, { planned: p }); }} style={{ ...inp, textAlign: 'right', padding: '4px 5px' }}/>
                           : <span style={{ fontSize: 12, color: '#1E293B', textAlign: 'right' }}>{fmt(l.planned[i])}</span>}</label>)}
-                      {editable && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        <button onClick={() => upd(k, { planned: phase(a) })} style={btn('#fff', '#CBD5E1', '#334155')}>Spread evenly</button>
-                        <button onClick={() => { const q = [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]; upd(k, { planned: phase(a, q) }); }} style={btn('#fff', '#CBD5E1', '#334155')}>Quarterly</button>
-                        <button onClick={() => { const v = Number(window.prompt('Paid in which month? (1–12)', '1')); if (v >= 1 && v <= 12) upd(k, { planned: phase(a, MONTHS.map((_, i) => i === v - 1 ? 1 : 0)) }); }} style={btn('#fff', '#CBD5E1', '#334155')}>One payment</button>
-                      </div>}
+                      {editable && <Schedule annual={a} onApply={p => upd(k, { planned: p })}/>}
                     </div>
                     <div style={{ marginTop: 8 }}>{editable ? <input value={l.remarks} onChange={e => upd(k, { remarks: e.target.value })} placeholder="Remarks / assumptions" style={{ ...inp, maxWidth: 520 }}/> : l.remarks && <span style={{ fontSize: 12, color: '#475569' }}>{l.remarks}</span>}</div>
                   </td></tr>}
