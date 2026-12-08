@@ -1,0 +1,43 @@
+import mongoose, { Schema } from 'mongoose';
+
+// E&I yearly budget: one document per year.
+// Lines are Fixed (contracts, licences… — same every month), Variable (spares, repairs… — move with work load)
+// or Project (one-off / CAPEX). Each line has a 12-month plan (phasing) and the monthly actual spend.
+export const BUDGET_TYPES = ['fixed', 'variable', 'project'] as const;
+export const BUDGET_STATUS = ['draft', 'submitted', 'approved', 'closed'] as const;
+
+const months = { type: [Number], default: () => Array(12).fill(0) };
+
+const BudgetLineSchema = new Schema({
+  type:        { type: String, enum: BUDGET_TYPES, required: true },
+  category:    { type: String, default: '' },
+  description: { type: String, default: '' },
+  costCenter:  { type: String, default: '' },     // area / plant section
+  owner:       { type: String, default: '' },
+  nature:      { type: String, enum: ['OPEX', 'CAPEX'], default: 'OPEX' },
+  basis:       { type: String, default: '' },     // how the amount was worked out (driver, quote, last year…)
+  projectRef:  { type: String, default: '' },     // Projects module number, for project lines
+  planned:     months,                            // budget per month (Jan..Dec)
+  actual:      months,                            // actual spend per month
+  priorActual: { type: Number, default: 0 },      // last year's actual for this line (set when the year is created from the previous one)
+  remarks:     { type: String, default: '' },
+});
+
+const BudgetSchema = new Schema({
+  year:           { type: Number, required: true, unique: true },
+  status:         { type: String, enum: BUDGET_STATUS, default: 'draft' },
+  currency:       { type: String, default: 'AED' },
+  inflationPct:   { type: Number, default: 3 },    // assumed price increase used for the plan
+  contingencyPct: { type: Number, default: 5 },    // management reserve on top of the lines
+  amberPct:       { type: Number, default: 5 },    // variance over budget → amber
+  redPct:         { type: Number, default: 10 },   // variance over budget → red
+  notes:          { type: String, default: '' },
+  basedOn:        { type: String, default: '' },   // e.g. "2026 actual + 4%"
+  lines:          { type: [BudgetLineSchema], default: [] },
+  history:        { type: [{ at: Date, by: String, action: String, note: String, total: Number }], default: [] },
+  preparedBy:     { type: String, default: '' },
+  approvedBy:     { type: String, default: '' },
+  approvedAt:     { type: Date },
+}, { timestamps: true });
+
+export default mongoose.model('Budget', BudgetSchema);

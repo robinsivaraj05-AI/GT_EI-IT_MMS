@@ -34,6 +34,7 @@ import OrgChartSummary from './pages/OrgChartSummary';
 import Attendance from './pages/Attendance';
 import Reports from './pages/Reports';
 import ESignature from './pages/ESignature';
+import Budget from './pages/Budget';
 import Settings from './pages/Settings';
 import ActivityLog from './pages/ActivityLog';
 import Placeholder from './pages/Placeholder';
@@ -136,7 +137,7 @@ export default function App() {
             <Route path="/manpower" element={<Manpower />} />
             <Route path="/training" element={<Training />} />
             {/* Finance */}
-            <Route path="/budget" element={<Placeholder title="Budget Management" description="Annual and monthly budget planning, maintenance cost tracking, utility costs, variance analysis, and budget approvals." />} />
+            <Route path="/budget" element={<Budget />} />
             <Route path="/vendors" element={<Placeholder title="Vendor Management" description="Vendor details, AMC contracts, service history, performance ratings, and invoice management." />} />
             {/* ISO & Quality */}
             <Route path="/iso" element={<IsoModule />} />

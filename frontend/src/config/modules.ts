@@ -27,7 +27,7 @@ export const MODULES: ModuleDef[] = [
   { key: 'outsource',  label: 'Outsource (contracts, work entry, report)', group: 'Contractors', api: ['/outsource', '/contracts'],               pages: ['/contractor'] },
   { key: 'rental',     label: 'Rental equipment & accessories',         group: 'Contractors', api: ['/equipment', '/equipment-entries', '/accessories', '/accessory-invoices'], pages: ['/rental'] },
   { key: 'purchase',   label: 'Purchase (RFQ, PO, status, costing)',    group: 'Purchase',    api: ['/purchase-rfq', '/purchase-po', '/purchase-followup'], pages: ['/purchase'] },
-  { key: 'finance',    label: 'Finance (budget, vendors, costing)',     group: 'Purchase',    api: [],                                           pages: ['/budget', '/vendors', '/finance'] },
+  { key: 'finance',    label: 'Finance (budget, vendors, costing)',     group: 'Purchase',    api: ['/budget'],                                           pages: ['/budget', '/vendors', '/finance'] },
   { key: 'iso',        label: 'ISO & Quality',                          group: 'Quality',     api: ['/iso', '/quality'],                         pages: ['/iso', '/quality'] },
   { key: 'reports',    label: 'Reports & monthly report e-mail',        group: 'Quality',     api: ['/report-email'],                            pages: ['/reports'] },
 ];
