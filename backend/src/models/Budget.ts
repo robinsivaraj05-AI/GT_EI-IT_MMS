@@ -21,6 +21,8 @@ const BudgetLineSchema = new Schema({
   actual:      months,                            // actual spend per month
   priorActual: { type: Number, default: 0 },      // last year's actual for this line (set when the year is created from the previous one)
   remarks:     { type: String, default: '' },
+  payFreq:     { type: String, enum: ['monthly', 'quarterly', 'half-yearly', 'yearly'], default: 'monthly' },  // how often it is paid
+  payStart:    { type: Number, default: 0, min: 0, max: 11 },   // first payment month (0 = Jan)
 });
 
 const BudgetSchema = new Schema({
@@ -31,6 +33,7 @@ const BudgetSchema = new Schema({
   contingencyPct: { type: Number, default: 5 },    // management reserve on top of the lines
   amberPct:       { type: Number, default: 5 },    // variance over budget → amber
   redPct:         { type: Number, default: 10 },   // variance over budget → red
+  roundTo:        { type: Number, default: 100 },  // payments rounded to this (1, 10, 100, 1000); the last payment takes the rest
   notes:          { type: String, default: '' },
   basedOn:        { type: String, default: '' },   // e.g. "2026 actual + 4%"
   lines:          { type: [BudgetLineSchema], default: [] },

@@ -9,7 +9,7 @@ import { useAuth } from '../context/AuthContext';
 import { levelOf } from '../config/modules';
 import {
   type BudgetDoc, type BudgetLine, type BudgetType, type YearSummary, type Rag, MONTHS, TYPES, TYPE_LABEL, TYPE_HELP, TYPE_COLOR, C_BUDGET, C_ACTUAL,
-  STATUS_COLOR, RAG_LABEL, CATEGORIES, NO_CATEGORY, PATTERNS, balanceMonth, patternMonths, patternShape, type Pattern, TEMPLATE_DESCRIPTIONS, guessCategory, sum, sumTo, fmt, fmtK, pct, phase, lastActualMonth, lineCalc, yearCalc, benchmarkChecks,
+  STATUS_COLOR, RAG_LABEL, CATEGORIES, NO_CATEGORY, FREQS, ROUNDS, freqMonths, linePhase, inferFreq, perPayment, balanceMonth, type Freq, TEMPLATE_DESCRIPTIONS, guessCategory, sum, sumTo, fmt, fmtK, pct, phase, lastActualMonth, lineCalc, yearCalc, benchmarkChecks,
 } from '../utils/budgetCalc';
 
 // E&I Budget: yearly plan (Fixed / Variable / Project) for management, monthly actual tracking,
@@ -27,6 +27,12 @@ const inp: React.CSSProperties = { padding: '5px 7px', borderRadius: 6, border: 
 const btn = (bg: string, bd: string, c: string): React.CSSProperties => ({ padding: '6px 12px', borderRadius: 8, border: `1px solid ${bd}`, background: bg, color: c, fontWeight: 700, fontSize: 12, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap' });
 const uid = () => Math.random().toString(36).slice(2, 10);
 const newLine = (type: BudgetType, extra: Partial<BudgetLine> = {}): BudgetLine => ({ key: uid(), type, category: '', description: '', costCenter: '', owner: '', nature: type === 'project' ? 'CAPEX' : 'OPEX', basis: '', projectRef: '', planned: Array(12).fill(0), actual: Array(12).fill(0), priorActual: 0, remarks: '', ...extra });
+// lines saved before the payment setting existed: take the frequency from their month plan
+const withFreq = (l: BudgetLine): BudgetLine => {
+  const nz = l.planned.map((v, i) => (v ? i : -1)).filter(i => i >= 0);
+  if (!nz.length || JSON.stringify(freqMonths(l.payFreq || 'monthly', l.payStart || 0)) === JSON.stringify(nz) || (!l.payFreq || l.payFreq === 'monthly') && nz.length === 12) return { ...l, payFreq: l.payFreq || 'monthly', payStart: l.payStart || 0 };
+  return { ...l, ...inferFreq(l.planned) };
+};
 const keyOf = (l: BudgetLine) => l._id || l.key || '';
 
 function RagBadge({ r }: { r: Rag }) {
@@ -313,40 +319,26 @@ function CategorySelect({ type, value, used, onChange }: { type: BudgetType; val
   );
 }
 
-// Payment schedule: pattern + starting month → spreads the annual amount over the payment months
-function Schedule({ annual, onApply }: { annual: number; onApply: (planned: number[]) => void }) {
-  const [pat, setPat] = useState<Pattern>('quarterly'), [start, setStart] = useState(0);
-  const months = patternMonths(pat, start), each = months.length ? annual / months.length : 0;
-  const needsStart = pat !== 'monthly';
-  return (
-    <div style={{ flexBasis: '100%', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', padding: '6px 8px', border: '1px solid #E2E8F0', borderRadius: 8, background: '#fff' }}>
-      <span style={{ fontSize: 11.5, fontWeight: 700, color: '#475569' }}>Payment schedule</span>
-      <select value={pat} onChange={e => setPat(e.target.value as Pattern)} style={{ ...inp, width: 'auto' }} title="How often it is paid">{PATTERNS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>
-      {needsStart && <label style={{ fontSize: 11.5, color: '#475569', display: 'flex', alignItems: 'center', gap: 4 }}>{pat === 'yearly' ? 'Month' : 'Starting'}
-        <select value={start} onChange={e => setStart(Number(e.target.value))} style={{ ...inp, width: 'auto' }}>{MONTHS.map((m, i) => <option key={m} value={i}>{m}</option>)}</select></label>}
-      <span style={{ fontSize: 11.5, color: '#64748B' }}>→ {months.map(i => MONTHS[i]).join(', ')}{annual ? ` · ${months.length} × ${fmt(each)}` : ''}</span>
-      <button onClick={() => onApply(phase(annual, patternShape(pat, start)))} disabled={!annual} title={annual ? '' : 'Enter the annual amount first'} style={{ ...btn('#1D4ED8', '#1D4ED8', '#fff'), padding: '4px 10px', opacity: annual ? 1 : 0.5 }}>Apply</button>
-    </div>
-  );
-}
-
 // ────────────────────────────── Budget plan ──────────────────────────────
 function Plan({ doc, canEdit, onSaved }: { doc: BudgetDoc; canEdit: boolean; onSaved: (d: BudgetDoc) => void }) {
   const locked = ['approved', 'closed'].includes(doc.status), editable = canEdit && !locked;
-  const [lines, setLines] = useState<BudgetLine[]>(() => doc.lines.map(l => ({ ...l })));
-  const [hdr, setHdr] = useState({ inflationPct: doc.inflationPct, contingencyPct: doc.contingencyPct, amberPct: doc.amberPct, redPct: doc.redPct });
+  const [lines, setLines] = useState<BudgetLine[]>(() => doc.lines.map(withFreq));
+  const [hdr, setHdr] = useState({ inflationPct: doc.inflationPct, contingencyPct: doc.contingencyPct, amberPct: doc.amberPct, redPct: doc.redPct, roundTo: doc.roundTo ?? 100 });
   const [open, setOpen] = useState<string>(''), [dirty, setDirty] = useState(false), [saving, setSaving] = useState(false);
   const [projects, setProjects] = useState<any[] | null>(null);
-  useEffect(() => { setLines(doc.lines.map(l => ({ ...l }))); setHdr({ inflationPct: doc.inflationPct, contingencyPct: doc.contingencyPct, amberPct: doc.amberPct, redPct: doc.redPct }); setDirty(false); }, [doc]);
+  useEffect(() => { setLines(doc.lines.map(withFreq)); setHdr({ inflationPct: doc.inflationPct, contingencyPct: doc.contingencyPct, amberPct: doc.amberPct, redPct: doc.redPct, roundTo: doc.roundTo ?? 100 }); setDirty(false); }, [doc]);
   useEffect(() => { if (!dirty) return; const h = (e: BeforeUnloadEvent) => { e.preventDefault(); }; window.addEventListener('beforeunload', h); return () => window.removeEventListener('beforeunload', h); }, [dirty]);
 
   const upd = (k: string, patch: Partial<BudgetLine>) => { setLines(x => x.map(l => keyOf(l) === k ? { ...l, ...patch } : l)); setDirty(true); };
-  const setAnnual = (l: BudgetLine, v: number) => { setFixed(f => ({ ...f, [keyOf(l)]: [] })); upd(keyOf(l), { planned: phase(v, sum(l.planned) > 0 ? l.planned : undefined) }); };
+  const step = hdr.roundTo || 1;
+  const setAnnual = (l: BudgetLine, v: number) => { setFixed(f => ({ ...f, [keyOf(l)]: [] })); upd(keyOf(l), { planned: linePhase(v, l, step) }); };
+  // payment frequency / first month changed → recalculate the months in round amounts
+  const setPay = (l: BudgetLine, patch: { payFreq?: Freq; payStart?: number }) => { const n = { ...l, ...patch }; setFixed(f => ({ ...f, [keyOf(l)]: [] })); upd(keyOf(l), { ...patch, planned: linePhase(sum(l.planned), n, step) }); };
   // months typed in by hand per line (kept while balancing the others); auto-balance keeps the annual total
   const [fixedM, setFixed] = useState<Record<string, number[]>>({}), [autoBal, setAutoBal] = useState(true);
   const setMonth = (l: BudgetLine, i: number, v: number) => {
     const k = keyOf(l), fx = fixedM[k] || [];
-    const b = autoBal && sum(l.planned) > 0 ? balanceMonth(l.planned, i, v, fx) : null;
+    const b = autoBal && sum(l.planned) > 0 ? balanceMonth(l.planned, i, v, fx, freqMonths(l.payFreq || 'monthly', l.payStart || 0), step) : null;
     if (autoBal && sum(l.planned) > 0 && !b) toast('No other month left to balance — the annual amount changes', { id: 'bal' });
     const p = b || l.planned.map((x, m) => (m === i ? v : x));
     setFixed(f => ({ ...f, [k]: [...new Set([...fx, i])] })); upd(k, { planned: p });
@@ -355,10 +347,10 @@ function Plan({ doc, canEdit, onSaved }: { doc: BudgetDoc; canEdit: boolean; onS
     const ls = lines.filter(l => types.includes(l.type) && sum(l.planned) > 0);
     const what = types.length === 1 ? `all ${ls.length} ${TYPE_LABEL[types[0]].toLowerCase()} line(s)` : `all ${ls.length} fixed and variable line(s)`;
     if (!ls.length) { toast('No lines with an amount'); return; }
-    if (!window.confirm(`Spread ${what} equally over the 12 months?\n\nThe annual amounts stay the same. You can still change any month by hand afterwards. Nothing is saved until you press Save changes.`)) return;
-    setLines(x => x.map(l => ls.includes(l) ? { ...l, planned: phase(sum(l.planned)) } : l));
+    if (!window.confirm(`Recalculate ${what} from their Payment setting (monthly / every 3 months / half-yearly / once a year), in round amounts of ${fmt(step)}?\n\nThe annual amounts stay the same; changes typed into single months are replaced. Nothing is saved until you press Save changes.`)) return;
+    setLines(x => x.map(l => ls.includes(l) ? { ...l, planned: linePhase(sum(l.planned), l, step) } : l));
     setFixed(f => { const n = { ...f }; ls.forEach(l => { delete n[keyOf(l)]; }); return n; });
-    setDirty(true); toast.success('Spread equally — check, then Save changes');
+    setDirty(true); toast.success('Recalculated — check, then Save changes');
   };
   const save = async () => {
     setSaving(true);
@@ -376,7 +368,7 @@ function Plan({ doc, canEdit, onSaved }: { doc: BudgetDoc; canEdit: boolean; onS
       const ms = new Date(doc.year, i, 1), me = new Date(doc.year, i + 1, 0);
       return (isNaN(s.getTime()) || s <= me) && (isNaN(e.getTime()) || e >= ms) ? 1 : 0; });
     const rest = Math.max(0, (Number(p.budget) || 0) - (Number(p.spent) || 0));
-    setLines(x => [...x, newLine('project', { category: p.type ? String(p.type).replace(/\b\w/g, (c: string) => c.toUpperCase()) : 'Project', description: p.name, projectRef: p.projectNo || '', owner: p.projectManager || '', basis: `Projects module: budget ${fmt(p.budget)}, spent ${fmt(p.spent || 0)}`, planned: phase(rest, sum(shape) ? shape : undefined) })]);
+    setLines(x => [...x, newLine('project', { category: p.type ? String(p.type).replace(/\b\w/g, (c: string) => c.toUpperCase()) : 'Project', description: p.name, projectRef: p.projectNo || '', owner: p.projectManager || '', basis: `Projects module: budget ${fmt(p.budget)}, spent ${fmt(p.spent || 0)}`, planned: phase(rest, sum(shape) ? shape : undefined), payFreq: 'monthly', payStart: Math.max(0, shape.indexOf(1)) })]);
     setDirty(true); toast.success(`Added ${p.name}`);
   };
   // older lines kept the item name in Category (e.g. "AMC-UPS"): move it to Description and pick a standard category
@@ -397,11 +389,13 @@ function Plan({ doc, canEdit, onSaved }: { doc: BudgetDoc; canEdit: boolean; onS
         {([['inflationPct', 'Inflation / price rise %', 'Used when planning from last year'], ['contingencyPct', 'Contingency %', 'Reserve on top (5–10% typical)'], ['amberPct', 'Amber over %', 'Variance shown as "Watch"'], ['redPct', 'Red over %', 'Variance shown as "Over budget"']] as const).map(([k, label, help]) => (
           <label key={k} style={{ fontSize: 11.5, color: '#475569', fontWeight: 700, display: 'flex', flexDirection: 'column', gap: 3, width: 150 }} title={help}>{label}
             <input type="number" step="0.5" value={hdr[k]} disabled={!canEdit || (locked && (k === 'inflationPct' || k === 'contingencyPct'))} onChange={e => { setHdr(h => ({ ...h, [k]: Number(e.target.value) })); setDirty(true); }} style={inp}/></label>))}
+        <label style={{ fontSize: 11.5, color: '#475569', fontWeight: 700, display: 'flex', flexDirection: 'column', gap: 3, width: 150 }} title="Payments are rounded to this; the last payment of the year takes the difference">Round payments to
+          <select value={hdr.roundTo} disabled={!editable} onChange={e => { setHdr(h => ({ ...h, roundTo: Number(e.target.value) })); setDirty(true); }} style={inp}>{ROUNDS.map(r => <option key={r} value={r}>{r === 1 ? 'No rounding' : `Nearest ${fmt(r)}`}</option>)}</select></label>
         <div style={{ marginLeft: 'auto', textAlign: 'right', fontSize: 12, color: '#475569' }}>
           Lines <b>{fmt(tot)}</b> + contingency <b>{fmt(cont)}</b><div style={{ fontSize: 16, fontWeight: 800, color: '#0F172A' }}>{doc.currency} {fmt(tot + cont)}</div>
           {doc.basedOn && <div style={{ fontSize: 11, color: '#94A3B8' }}>Based on: {doc.basedOn}</div>}
         </div>
-        {editable && <button onClick={() => spreadEqual(['fixed', 'variable'])} title="Fixed and variable lines: same amount every month (projects keep their schedule)" style={btn('#fff', '#C7D2FE', '#4338CA')}><Equal size={13}/> Spread equally (all months)</button>}
+        {editable && <button onClick={() => spreadEqual(['fixed', 'variable'])} title="Fixed and variable lines: spread each annual amount by its Payment setting, in round amounts (projects keep their schedule)" style={btn('#fff', '#C7D2FE', '#4338CA')}><Equal size={13}/> Recalculate all by payment</button>}
         {canEdit && <button disabled={!dirty || saving} onClick={save} style={{ ...btn(dirty ? '#1D4ED8' : '#fff', dirty ? '#1D4ED8' : '#CBD5E1', dirty ? '#fff' : '#94A3B8') }}><Save size={13}/> {saving ? 'Saving…' : dirty ? 'Save changes' : 'Saved'}</button>}
       </div>
 
@@ -411,7 +405,7 @@ function Plan({ doc, canEdit, onSaved }: { doc: BudgetDoc; canEdit: boolean; onS
             <span style={{ width: 11, height: 11, borderRadius: 3, background: TYPE_COLOR[t] }}/>
             <b style={{ fontSize: 14, color: '#1E293B' }}>{TYPE_LABEL[t]} budget</b>
             <span style={{ fontSize: 11.5, color: '#94A3B8' }}>{TYPE_HELP[t]}</span>
-            {editable && ls.length > 0 && <button onClick={() => spreadEqual([t])} title={`Same amount every month for each ${TYPE_LABEL[t].toLowerCase()} line`} style={{ ...btn('#fff', '#CBD5E1', '#334155'), padding: '3px 9px', fontSize: 11.5 }}><Equal size={12}/> Spread equally</button>}
+            {editable && ls.length > 0 && <button onClick={() => spreadEqual([t])} title={`Spread each ${TYPE_LABEL[t].toLowerCase()} line by its Payment setting, in round amounts`} style={{ ...btn('#fff', '#CBD5E1', '#334155'), padding: '3px 9px', fontSize: 11.5 }}><Equal size={12}/> Recalculate by payment</button>}
             <span style={{ marginLeft: 'auto', fontSize: 13, fontWeight: 800 }}>{fmt(st)} <span style={{ fontWeight: 400, color: '#64748B', fontSize: 11.5 }}>({tot ? (st / tot * 100).toFixed(1) : 0}%{sp ? ` · last year actual ${fmt(sp)}` : ''})</span></span>
           </div>
           <div style={{ overflowX: 'auto' }}>
@@ -419,38 +413,41 @@ function Plan({ doc, canEdit, onSaved }: { doc: BudgetDoc; canEdit: boolean; onS
               <thead><tr>
                 <th style={{ ...th, width: 22 }}/><th style={{ ...th, textAlign: 'left', minWidth: 210 }}>Description</th><th style={{ ...th, textAlign: 'left', minWidth: 170 }}>Category <span style={{ fontWeight: 400, color: '#94A3B8' }}>(optional)</span></th>
                 <th style={{ ...th, textAlign: 'left', minWidth: 100 }}>Owner</th><th style={{ ...th, textAlign: 'left', minWidth: 150 }}>Basis / driver</th>
-                <th style={{ ...th, textAlign: 'left', minWidth: 92 }}>Nature</th><th style={{ ...th, minWidth: 100 }}>Annual</th><th style={th}>Per month</th><th style={th}>Last yr actual</th><th style={th}>Change</th>{editable && <th style={th}/>}
+                <th style={{ ...th, textAlign: 'left', minWidth: 92 }}>Nature</th><th style={{ ...th, textAlign: 'left', minWidth: 190 }} title="Choose how it is paid first; the months are worked out from it">Payment</th><th style={{ ...th, minWidth: 100 }}>Annual</th><th style={th}>Per payment</th><th style={th}>Last yr actual</th><th style={th}>Change</th>{editable && <th style={th}/>}
               </tr></thead>
               <tbody>
-                {ls.map(l => { const k = keyOf(l), a = sum(l.planned), ch = l.priorActual ? (a - l.priorActual) / l.priorActual * 100 : null, even = Math.max(...l.planned) - Math.min(...l.planned) <= 12; return (<Fragment key={k}>
+                {ls.map(l => { const k = keyOf(l), a = sum(l.planned), ch = l.priorActual ? (a - l.priorActual) / l.priorActual * 100 : null, pp = perPayment(l.planned), fq = l.payFreq || 'monthly'; return (<Fragment key={k}>
                   <tr>
                     <td style={td}><button title="Monthly phasing" onClick={() => setOpen(open === k ? '' : k)} style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 0, color: '#64748B' }}>{open === k ? <ChevronDown size={14}/> : <ChevronRight size={14}/>}</button></td>
                     <td style={tdL}>{editable ? <input value={l.description} onChange={e => upd(k, { description: e.target.value })} style={inp} placeholder={t === 'fixed' ? 'e.g. AMC - UPS' : t === 'variable' ? 'e.g. VFD spares' : 'e.g. Furnace MCC replacement'}/> : <span style={{ whiteSpace: 'normal', fontWeight: 600 }}>{l.description || <span style={{ color: '#CBD5E1' }}>—</span>}{l.projectRef ? <span style={{ color: '#64748B', fontWeight: 400 }}> · {l.projectRef}</span> : null}</span>}</td>
                     <td style={tdL}>{editable ? <CategorySelect type={t} value={l.category} used={lines.filter(x => x.type === t).map(x => x.category)} onChange={v => upd(k, { category: v })}/> : <span style={{ color: l.category ? '#334155' : '#CBD5E1' }}>{l.category || '—'}</span>}</td>
                     {(['owner', 'basis'] as const).map(f => <td key={f} style={tdL}>{editable ? <input value={l[f]} onChange={e => upd(k, { [f]: e.target.value })} style={inp} placeholder={f === 'basis' ? (t === 'variable' ? 'e.g. 12 motors × 4,500' : t === 'fixed' ? 'e.g. contract value' : 'e.g. quotation ref.') : ''}/> : <span style={{ whiteSpace: 'normal' }}>{l[f] || <span style={{ color: '#CBD5E1' }}>—</span>}</span>}</td>)}
                     <td style={tdL}>{editable ? <select value={l.nature} onChange={e => upd(k, { nature: e.target.value as 'OPEX' | 'CAPEX' })} style={inp}><option>OPEX</option><option>CAPEX</option></select> : l.nature}</td>
+                    <td style={tdL}>{editable ? <div style={{ display: 'flex', gap: 4 }}>
+                      <select value={fq} onChange={e => setPay(l, { payFreq: e.target.value as Freq })} style={{ ...inp, width: 'auto', flex: 1 }} title="How often it is paid">{FREQS.map(([v, x]) => <option key={v} value={v}>{x}</option>)}</select>
+                      <select value={l.payStart || 0} onChange={e => setPay(l, { payStart: Number(e.target.value) })} style={{ ...inp, width: 64 }} title={fq === 'yearly' ? 'Payment month' : fq === 'monthly' ? 'Paid every month from this month to Dec' : 'First payment month'}>{MONTHS.map((m, i) => <option key={m} value={i}>{m}</option>)}</select>
+                    </div> : <span>{FREQS.find(x => x[0] === fq)?.[1]}{fq !== 'monthly' || l.payStart ? ` · ${freqMonths(fq, l.payStart || 0).map(m => MONTHS[m]).join(', ')}` : ''}</span>}</td>
                     <td style={td}>{editable ? <input type="number" min={0} value={a || ''} onChange={e => setAnnual(l, Math.max(0, Number(e.target.value) || 0))} style={{ ...inp, textAlign: 'right' }} placeholder="0"/> : <b>{fmt(a)}</b>}</td>
-                    <td style={{ ...td, color: '#64748B' }}>{even ? fmt(l.planned[0]) : <span title="Not evenly spread — open the row to see each month">varies</span>}</td>
+                    <td style={{ ...td, color: '#64748B' }}>{!a ? '—' : pp ? (pp.n === 1 ? `1 × ${fmt(pp.each)}` : `${pp.n} × ${fmt(pp.each)}`) : <span title="Payments differ — open the row to see each month">varies</span>}</td>
                     <td style={{ ...td, color: '#64748B' }}>{l.priorActual ? fmt(l.priorActual) : '—'}</td>
                     <td style={{ ...td, color: ch === null ? '#CBD5E1' : ch > 0 ? '#B91C1C' : '#166534' }}>{ch === null ? '—' : pct(ch)}</td>
                     {editable && <td style={td}><button title="Remove line" onClick={() => { if (a && !window.confirm(`Remove "${l.category || l.description}"?`)) return; setLines(x => x.filter(y => keyOf(y) !== k)); setDirty(true); }} style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#DC2626' }}><Trash2 size={14}/></button></td>}
                   </tr>
-                  {open === k && <tr><td/><td colSpan={editable ? 10 : 9} style={{ padding: '8px 8px 12px', background: '#F8FAFC', borderBottom: '1px solid #E2E8F0' }}>
+                  {open === k && <tr><td/><td colSpan={editable ? 11 : 10} style={{ padding: '8px 8px 12px', background: '#F8FAFC', borderBottom: '1px solid #E2E8F0' }}>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'flex-end' }}>
                       {MONTHS.map((mo, i) => <label key={mo} style={{ display: 'flex', flexDirection: 'column', fontSize: 10.5, color: '#64748B', fontWeight: 700, width: 74 }}>{mo}
                         {editable ? <input type="number" min={0} value={l.planned[i] || ''} placeholder="0" title={(fixedM[k] || []).includes(i) ? 'Set by hand' : ''} onChange={e => setMonth(l, i, Math.max(0, Number(e.target.value) || 0))} style={{ ...inp, textAlign: 'right', padding: '4px 5px', ...((fixedM[k] || []).includes(i) ? { borderColor: '#1D4ED8', background: '#EFF6FF', fontWeight: 700 } : {}) }}/>
                           : <span style={{ fontSize: 12, color: '#1E293B', textAlign: 'right' }}>{fmt(l.planned[i])}</span>}</label>)}
-                      {editable && <Schedule annual={a} onApply={p => { setFixed(f => ({ ...f, [k]: [] })); upd(k, { planned: p }); }}/>}
                       {editable && <div style={{ flexBasis: '100%', display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', fontSize: 11.5, color: '#475569' }}>
                         <label style={{ display: 'flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}><input type="checkbox" checked={autoBal} onChange={e => setAutoBal(e.target.checked)}/> Keep annual {fmt(a)} — when I change a month, balance the other months automatically</label>
                         {(fixedM[k] || []).length > 0 && <span style={{ color: '#1D4ED8' }}>Set by hand: {(fixedM[k] || []).slice().sort((x, y) => x - y).map(m => MONTHS[m]).join(', ')}</span>}
-                        <button onClick={() => { setFixed(f => ({ ...f, [k]: [] })); upd(k, { planned: phase(a) }); }} disabled={!a} style={{ ...btn('#fff', '#CBD5E1', '#334155'), padding: '3px 9px', fontSize: 11.5 }}><Equal size={12}/> Equal every month</button>
+                        <button onClick={() => { setFixed(f => ({ ...f, [k]: [] })); upd(k, { planned: linePhase(a, l, step) }); }} disabled={!a} title="Spread again by the Payment setting, in round amounts" style={{ ...btn('#fff', '#CBD5E1', '#334155'), padding: '3px 9px', fontSize: 11.5 }}><Equal size={12}/> Reset to payment schedule</button>
                       </div>}
                     </div>
                     <div style={{ marginTop: 8 }}>{editable ? <input value={l.remarks} onChange={e => upd(k, { remarks: e.target.value })} placeholder="Remarks / assumptions" style={{ ...inp, maxWidth: 520 }}/> : l.remarks && <span style={{ fontSize: 12, color: '#475569' }}>{l.remarks}</span>}</div>
                   </td></tr>}
                 </Fragment>); })}
-                {!ls.length && <tr><td colSpan={11} style={{ ...tdL, color: '#94A3B8', textAlign: 'center', padding: 14 }}>No {TYPE_LABEL[t].toLowerCase()} lines</td></tr>}
+                {!ls.length && <tr><td colSpan={12} style={{ ...tdL, color: '#94A3B8', textAlign: 'center', padding: 14 }}>No {TYPE_LABEL[t].toLowerCase()} lines</td></tr>}
               </tbody>
             </table>
           </div>
@@ -693,8 +690,8 @@ function exportExcel(doc: BudgetDoc, m: number, po: { monthly: number[] } | null
     ['Variance', ...y.monthly.map(r => r0(r.actual - r.budget)), r0(sum(y.monthly.map(r => r.actual - r.budget)))],
     ...(po ? [['PO committed', ...po.monthly.map(r0), r0(sum(po.monthly))]] : [])];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(summary), 'Summary');
-  const lines = [['Type', 'Description', 'Category', 'Owner', 'Basis', 'Nature', 'Project ref', ...MONTHS.map(x => `Budget ${x}`), 'Annual budget', ...MONTHS.map(x => `Actual ${x}`), 'Actual total', 'Variance to date', 'Forecast', 'Last year actual', 'Status', 'Remarks'],
-    ...y.lines.map(({ line: l, c }) => [TYPE_LABEL[l.type], l.description, l.category, l.owner, l.basis, l.nature, l.projectRef, ...l.planned.map(r0), r0(c.annual), ...l.actual.map(r0), r0(sum(l.actual)), r0(c.varA), r0(c.forecast), r0(l.priorActual), RAG_LABEL[c.rag], l.remarks])];
+  const lines = [['Type', 'Description', 'Category', 'Owner', 'Basis', 'Nature', 'Payment', 'Project ref', ...MONTHS.map(x => `Budget ${x}`), 'Annual budget', ...MONTHS.map(x => `Actual ${x}`), 'Actual total', 'Variance to date', 'Forecast', 'Last year actual', 'Status', 'Remarks'],
+    ...y.lines.map(({ line: l, c }) => [TYPE_LABEL[l.type], l.description, l.category, l.owner, l.basis, l.nature, `${FREQS.find(x => x[0] === (l.payFreq || 'monthly'))?.[1]} (${freqMonths(l.payFreq || 'monthly', l.payStart || 0).map(m => MONTHS[m]).join(', ')})`, l.projectRef, ...l.planned.map(r0), r0(c.annual), ...l.actual.map(r0), r0(sum(l.actual)), r0(c.varA), r0(c.forecast), r0(l.priorActual), RAG_LABEL[c.rag], l.remarks])];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(lines), 'Lines');
   XLSX.writeFile(wb, `EI_Budget_${doc.year}.xlsx`);
 }
