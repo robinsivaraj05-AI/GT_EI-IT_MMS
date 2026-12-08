@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { PenTool, Upload, Trash2, Download, CalendarDays, Type, Eraser, Save, FileText, X, Lock, Unlock, Eye, EyeOff, Pencil, UserCheck, KeyRound } from 'lucide-react';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
-import { signPdf, type Placed, type PageMeta } from '../utils/signPdf';
+import { signPdf, colorHex, type Placed, type PageMeta } from '../utils/signPdf';
+import { type WriteStyle, STYLES, STYLE_ORDER, loadFace, measure, fontSizeFor, baselineFrac, inkOf } from '../utils/handwriting';
 
 // e-Signature: keep your own signature, open a PDF, place the signature + date + "By" line (+ text) and download the signed PDF.
 // The PDF never leaves this browser — only "who signed which file, when" is written to the Activity log.
@@ -15,7 +16,10 @@ const todayStr = (fmt: string) => {
   return fmt === 'dd-MMM-yyyy' ? `${dd}-${mon}-${yy}` : fmt === 'yyyy-mm-dd' ? `${yy}-${mm}-${dd}` : `${dd}/${mm}/${yy}`;
 };
 const uid = () => Math.random().toString(36).slice(2, 9);
-const textW = (t: string, max: number, h = 18) => Math.min(max * 0.9, Math.max(40, t.length * h * 0.4 + 6));
+const textW = (t: string, max: number, h = 18, style: WriteStyle = 'typed') => Math.min(max * 0.9, Math.max(30, measure(t, style, h) + 6));
+const savedStyle = (): WriteStyle => { try { const v = localStorage.getItem('esig-style'); return v === 'cursive' || v === 'typed' ? v : 'hand'; } catch { return 'hand'; } };
+const COLOR_NEXT: Record<string, string> = { ink: 'blue', blue: 'black', black: 'ink' };
+const COLOR_LABEL: Record<string, string> = { ink: 'Pen', blue: 'Blue', black: 'Black' };
 
 // Trim transparent / white margins; turn near-white pixels transparent (for uploaded scans / photos)
 function cleanSignature(src: HTMLCanvasElement | HTMLImageElement, removeWhite: boolean): string {
@@ -84,6 +88,9 @@ export default function ESignature() {
   const [pages, setPages] = useState<PageView[]>([]);
   const [items, setItems] = useState<Placed[]>([]);
   const [dateFmt, setDateFmt] = useState('dd/mm/yyyy');
+  const [writeStyle, setWriteStyle] = useState<WriteStyle>(savedStyle);   // letters of date / By line / text: handwriting by default
+  const [sigInk, setSigInk] = useState('#0B1F5C');                         // pen colour of the saved signature
+  const [fontsReady, setFontsReady] = useState(false);
   const [loadErr, setLoadErr] = useState('');
   const [sel, setSel] = useState('');   // the box whose buttons are shown (stacked boxes would cover each other)
   const boxRef = useRef<HTMLDivElement>(null);
@@ -170,12 +177,21 @@ export default function ESignature() {
     if (kind === 'date') text = todayStr(dateFmt);
     if (kind === 'text') { text = (by ? byLine || defaultBy : window.prompt('Text to place (e.g. name, designation, "Approved")', user?.name || '') || '').trim(); if (!text) return; }
     const id = uid();
-    const w = kind === 'sig' ? 150 : textW(text, p.w), h = kind === 'sig' ? 150 / sigRatio.current : 18;
+    const h = kind === 'sig' ? 150 / sigRatio.current : 22, w = kind === 'sig' ? 150 : textW(text, p.w, h, writeStyle);
     // each new box on a page goes a little lower, so a date added after the signature doesn't land on top of it
     setItems(x => { const on = x.filter(i => i.page === page); const y = Math.min(p.h - h - 4, on.length ? Math.max(...on.map(i => i.y + i.h)) + 6 : p.h * 0.72);
-      return [...x, { id, page, kind, x: p.w * 0.6 - w / 2, y: Math.max(0, y), w, h, text, color: 'blue' }]; });
+      return [...x, { id, page, kind, x: p.w * 0.6 - w / 2, y: Math.max(0, y), w, h, text, color: sig ? 'ink' : 'blue', ...(kind === 'sig' ? {} : { style: writeStyle }) }]; });
     setSel(id);
   };
+  useEffect(() => { Promise.all(STYLE_ORDER.map(loadFace)).then(() => setFontsReady(true)); }, []);
+  useEffect(() => { if (sig) inkOf(sig).then(setSigInk); }, [sig]);
+  // widths follow the real letters once the handwriting fonts are loaded
+  useEffect(() => { if (fontsReady) setItems(x => x.map(i => i.kind === 'sig' || !i.text ? i : { ...i, w: textW(i.text, pages[i.page]?.w || 600, i.h, i.style) })); }, [fontsReady]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const changeStyle = (st: WriteStyle) => {
+    setWriteStyle(st); try { localStorage.setItem('esig-style', st); } catch { /* private mode */ }
+    setItems(x => x.map(i => i.kind === 'sig' || !i.text ? i : { ...i, style: st, w: textW(i.text, pages[i.page]?.w || 600, i.h, st) }));
+  };
+  const cycleStyle = (id: string) => setItems(x => x.map(i => { if (i.id !== id || !i.text) return i; const st = STYLE_ORDER[(STYLE_ORDER.indexOf(i.style || 'typed') + 1) % STYLE_ORDER.length]; return { ...i, style: st, w: textW(i.text, pages[i.page]?.w || 600, i.h, st) }; }));
   useEffect(() => { if (!sig) return; const im = new Image(); im.onload = () => { sigRatio.current = im.width / im.height || 2.5; }; im.src = sig; }, [sig]);
   useEffect(() => { setItems(x => x.map(i => i.kind === 'sig' ? { ...i, h: i.w / sigRatio.current } : i)); }, [sig, pages.length]);   // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -200,13 +216,13 @@ export default function ESignature() {
   const editText = (id: string) => {
     const it = items.find(i => i.id === id); if (!it) return;
     const t = window.prompt('Edit text', it.text || ''); if (t === null || !t.trim()) return;
-    setItems(x => x.map(i => i.id === id ? { ...i, text: t.trim(), w: textW(t.trim(), pages[i.page]?.w || 600, i.h) } : i));
+    setItems(x => x.map(i => i.id === id ? { ...i, text: t.trim(), w: textW(t.trim(), pages[i.page]?.w || 600, i.h, i.style) } : i));
   };
   const download = async () => {
     if (!file || !items.length) return;
     setBusy(true); setMsg('');
     try {
-      const out = await signPdf(file.bytes, items, pages.map(p => p.meta), sig);
+      const out = await signPdf(file.bytes, items, pages.map(p => p.meta), sig, sigInk);
       const name = file.name.replace(/\.pdf$/i, '') + '_signed.pdf';
       const url = URL.createObjectURL(new Blob([out as BlobPart], { type: 'application/pdf' }));
       const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 4000);
@@ -292,6 +308,8 @@ export default function ESignature() {
           {file && <span style={{ fontSize: 12, color: '#475569' }}><b>{file.name}</b> · {pages.length} page{pages.length === 1 ? '' : 's'}</span>}
           <label style={{ fontSize: 12, color: '#475569', display: 'flex', alignItems: 'center', gap: 5 }}>Date format
             <select value={dateFmt} onChange={e => setDateFmt(e.target.value)} style={{ padding: '4px 6px', borderRadius: 6, border: '1px solid #CBD5E1', fontSize: 12 }}><option>dd/mm/yyyy</option><option>dd-MMM-yyyy</option><option>yyyy-mm-dd</option></select></label>
+          <label style={{ fontSize: 12, color: '#475569', display: 'flex', alignItems: 'center', gap: 5 }} title="Letters of the date, By line and text — handwriting matches a hand signature">Writing style
+            <select value={writeStyle} onChange={e => changeStyle(e.target.value as WriteStyle)} style={{ padding: '4px 6px', borderRadius: 6, border: '1px solid #CBD5E1', fontSize: 12 }}>{STYLE_ORDER.map(st => <option key={st} value={st}>{STYLES[st].label}</option>)}</select></label>
           <button disabled={busy || !items.length} onClick={download} style={{ ...btn('#15803D', '#15803D', '#fff'), marginLeft: 'auto', opacity: items.length ? 1 : 0.5 }}><Download size={13}/> {busy ? 'Working…' : 'Download signed PDF'}</button>
         </div>
         {loadErr && <div style={{ fontSize: 12.5, color: '#B91C1C', marginBottom: 8 }}>{loadErr}</div>}
@@ -319,11 +337,13 @@ export default function ESignature() {
                     <div key={i.id} onPointerDown={e => drag(i.id, e, false)} title="Drag to move"
                       style={{ position: 'absolute', left: i.x, top: i.y, width: i.w, height: i.h, outline: sel === i.id ? '1.5px dashed #6366F1' : '1px dashed rgba(99,102,241,.45)', background: sel === i.id ? 'rgba(99,102,241,0.08)' : 'transparent', cursor: 'move', touchAction: 'none', zIndex: sel === i.id ? 2 : 1 }}>
                       {i.kind === 'sig' ? <img src={sig} alt="signature" draggable={false} style={{ width: '100%', height: '100%', pointerEvents: 'none' }}/>
-                        : <div style={{ fontFamily: 'Helvetica, Arial, sans-serif', fontSize: i.h * 0.74, lineHeight: `${i.h}px`, whiteSpace: 'nowrap', color: i.color === 'black' ? '#000' : '#0D2173', pointerEvents: 'none' }}>{i.text}</div>}
+                        : <svg width={i.w} height={i.h} style={{ display: 'block', overflow: 'visible', pointerEvents: 'none' }}>
+                            <text x={0} y={i.h * baselineFrac(i.style || 'typed')} fontFamily={STYLES[i.style || 'typed'].family} fontSize={fontSizeFor(i.style || 'typed', i.h)} fill={colorHex(i.color, sigInk)} style={{ whiteSpace: 'pre' }}>{i.text}</text></svg>}
                       {sel === i.id && <div style={{ position: 'absolute', top: -22, left: 0, display: 'flex', gap: 3 }} onPointerDown={e => e.stopPropagation()}>
                         <button title="Remove" onClick={() => setItems(x => x.filter(y => y.id !== i.id))} style={{ ...btn('#fff', '#FECACA', '#DC2626'), padding: '1px 5px' }}><X size={11}/></button>
                         {i.kind !== 'sig' && <button title="Edit text" onClick={() => editText(i.id)} style={{ ...btn('#fff', '#CBD5E1', '#334155'), padding: '1px 5px' }}><Pencil size={11}/></button>}
-                        {i.kind !== 'sig' && <button title="Ink colour" onClick={() => setItems(x => x.map(y => y.id === i.id ? { ...y, color: y.color === 'black' ? 'blue' : 'black' } : y))} style={{ ...btn('#fff', '#CBD5E1', '#334155'), padding: '1px 6px', fontSize: 10 }}>{i.color === 'black' ? 'Black' : 'Blue'}</button>}
+                        {i.kind !== 'sig' && <button title="Letter style: handwriting / cursive / typed" onClick={() => cycleStyle(i.id)} style={{ ...btn('#fff', '#CBD5E1', '#334155'), padding: '1px 6px', fontSize: 10 }}>Aa {STYLES[i.style || 'typed'].label}</button>}
+                        {i.kind !== 'sig' && <button title="Ink colour: same pen as the signature / blue / black" onClick={() => setItems(x => x.map(y => y.id === i.id ? { ...y, color: COLOR_NEXT[y.color || 'blue'] || 'blue' } : y))} style={{ ...btn('#fff', '#CBD5E1', '#334155'), padding: '1px 6px', fontSize: 10 }}><span style={{ width: 8, height: 8, borderRadius: 4, background: colorHex(i.color, sigInk) }}/>{COLOR_LABEL[i.color || 'blue'] || 'Blue'}</button>}
                         {pages.length > 1 && <label style={{ ...btn('#fff', '#CBD5E1', '#334155'), padding: '1px 6px', fontSize: 10 }}><input type="checkbox" checked={!!i.allPages} onChange={e => setItems(x => x.map(y => y.id === i.id ? { ...y, allPages: e.target.checked } : y))} style={{ margin: 0 }}/> all pages</label>}
                       </div>}
                       {sel === i.id && <div onPointerDown={e => drag(i.id, e, true)} title="Drag to resize" style={{ position: 'absolute', right: -6, bottom: -6, width: 12, height: 12, background: '#6366F1', borderRadius: 3, cursor: 'nwse-resize', touchAction: 'none' }}/>}
@@ -331,7 +351,7 @@ export default function ESignature() {
                 </div>
               </div>))}
           </div>)}
-        {file && <div style={{ fontSize: 11.5, color: '#64748B', marginTop: 8 }}>Tip: click a box to show its buttons (remove, edit, colour, all pages). "All pages" puts that item in the same place on every page (e.g. initials). The signed copy keeps the original pages unchanged — only your signature, date and text are added.</div>}
+        {file && <div style={{ fontSize: 11.5, color: '#64748B', marginTop: 8 }}>Tip: click a box to show its buttons (remove, edit, letter style, ink colour, all pages). "Pen" ink uses the colour of your signature. "All pages" puts that item in the same place on every page (e.g. initials). The signed copy keeps the original pages unchanged — only your signature, date and text are added.</div>}
       </div>
       </>)}
     </div>
