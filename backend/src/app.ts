@@ -25,6 +25,7 @@ import purchasePORoutes from './routes/purchasePO';
 import machineRoutes from './routes/machines';
 import calibrationRoutes from './routes/calibration';
 import amcRoutes from './routes/amc';
+import budgetRoutes from './routes/budget';
 import projectRoutes from './routes/projects';
 import pendingJobRoutes from './routes/pendingJobs';
 import materialRequestRoutes from './routes/materialRequests';
@@ -88,6 +89,7 @@ app.use('/api/purchase-po',purchasePORoutes);
 app.use('/api/machines',machineRoutes);
 app.use('/api/calibration',calibrationRoutes);
 app.use('/api/amc',amcRoutes);
+app.use('/api/budget',budgetRoutes);           // E&I yearly budget: fixed / variable / project, monthly actuals
 app.use('/api/projects',projectRoutes);
 app.use('/api/pending-jobs',pendingJobRoutes);
 app.use('/api/material-requests',materialRequestRoutes);

@@ -11,7 +11,7 @@ const MODULES: Record<string, string> = {
   'equipment': 'Rental Equipment Master', 'equipment-entries': 'Rental Work Entry',
   'accessories': 'Rental Accessories', 'accessory-invoices': 'Accessory Invoice Scan',
   'employees': 'Employees', 'attendance': 'Attendance', 'overtime': 'Overtime', 'org-positions': 'Org Chart',
-  'assets': 'Asset Management', 'machines': 'Master Data', 'calibration': 'Calibration', 'amc': 'AMC',
+  'assets': 'Asset Management', 'machines': 'Master Data', 'calibration': 'Calibration', 'amc': 'AMC', 'budget': 'Budget',
   'spare-parts': 'Spare Parts', 'spare-issues': 'Spare Consumption', 'breakdowns': 'Breakdowns', 'projects': 'Projects', 'quality': 'Quality / ISO',
   'report-email': 'Monthly Report E-mail', 'auth': 'Login & Users', 'signature': 'e-Signature',
 };
