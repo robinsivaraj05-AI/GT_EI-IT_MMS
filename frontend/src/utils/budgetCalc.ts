@@ -185,3 +185,20 @@ export function balanceMonth(planned: number[], i: number, v: number, fixed: num
   MONTHS.forEach((_, m) => { if (m !== i && !keep.has(m)) out[m] = spread[m]; }); out[i] = v;
   return out;
 }
+
+/** category rows of one type for reports: every standard category (zero when not used) plus custom ones;
+ *  categories with money first (biggest overspend first), then the unused ones in list order */
+export type CatRow = Totals & { type: BudgetType; category: string };
+export function catRows(y: ReturnType<typeof yearCalc>, t: BudgetType): CatRow[] {
+  const have = y.byCat.filter(c => c.type === t);
+  const names = [...CATEGORIES[t], ...have.map(c => c.category).filter(n => !CATEGORIES[t].includes(n))];
+  const rows = names.map(n => have.find(c => c.category === n) || { ...zero(), type: t, category: n });
+  const used = rows.filter(r => r.annual || r.ytdA), unused = rows.filter(r => !r.annual && !r.ytdA);
+  return [...used.sort((p, q) => (q.ytdA - q.ytdB) - (p.ytdA - p.ytdB)), ...unused];
+}
+/** status of a category / type to date */
+export const ragOf = (t: Totals, m: number, amber: number, red: number): Rag => {
+  if (!m || !t.ytdB) return 'none';
+  const vp = ((t.ytdA - t.ytdB) / t.ytdB) * 100;
+  return vp > red ? 'bad' : vp > amber ? 'warn' : vp < -red ? 'under' : 'good';
+};

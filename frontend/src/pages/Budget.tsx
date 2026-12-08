@@ -1,15 +1,16 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Wallet, Plus, Save, Send, CheckCircle2, RotateCcw, Lock, Trash2, Download, TrendingUp, TrendingDown, CalendarRange,
-  LayoutDashboard, ListChecks, History as HistoryIcon, Wand2, BarChart3, AlertTriangle, XCircle, MinusCircle, ChevronDown, ChevronRight, FolderKanban, Info, Equal } from 'lucide-react';
+  LayoutDashboard, ListChecks, History as HistoryIcon, Wand2, BarChart3, AlertTriangle, XCircle, MinusCircle, ChevronDown, ChevronRight, FolderKanban, Info, Equal, FileText, PenLine, Copy } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, LineChart, Line, ReferenceLine } from 'recharts';
 import * as XLSX from 'xlsx';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
+import { exportBudgetReportPDF, budgetSummaryText } from '../utils/budgetReportPDF';
 import { levelOf } from '../config/modules';
 import {
   type BudgetDoc, type BudgetLine, type BudgetType, type YearSummary, type Rag, MONTHS, TYPES, TYPE_LABEL, TYPE_HELP, TYPE_COLOR, C_BUDGET, C_ACTUAL,
-  STATUS_COLOR, RAG_LABEL, CATEGORIES, NO_CATEGORY, FREQS, ROUNDS, freqMonths, linePhase, inferFreq, perPayment, balanceMonth, type Freq, TEMPLATE_DESCRIPTIONS, guessCategory, sum, sumTo, fmt, fmtK, pct, phase, lastActualMonth, lineCalc, yearCalc, benchmarkChecks,
+  STATUS_COLOR, RAG_LABEL, CATEGORIES, NO_CATEGORY, FREQS, ROUNDS, freqMonths, linePhase, inferFreq, perPayment, balanceMonth, type Freq, TEMPLATE_DESCRIPTIONS, guessCategory, catRows, ragOf, sum, sumTo, fmt, fmtK, pct, phase, lastActualMonth, lineCalc, yearCalc, benchmarkChecks,
 } from '../utils/budgetCalc';
 
 // E&I Budget: yearly plan (Fixed / Variable / Project) for management, monthly actual tracking,
@@ -63,7 +64,7 @@ export default function Budget() {
   const [missing, setMissing] = useState(false), [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<'overview' | 'plan' | 'tracking' | 'yoy' | 'history'>('overview');
   const [po, setPo] = useState<{ monthly: number[]; total: number; count: number } | null>(null);
-  const [showNew, setShowNew] = useState(false);
+  const [showNew, setShowNew] = useState(false), [showReport, setShowReport] = useState(false);
 
   const loadYears = () => apiFetch('/api/budget').then((r: YearSummary[]) => { setYears(r); return r; }).catch(() => [] as YearSummary[]);
   const loadYear = async (y: number) => {
@@ -116,6 +117,7 @@ export default function Budget() {
             {yearList.map(y => <option key={y} value={y}>{y}{years.some(x => x.year === y) ? '' : ' (none)'}</option>)}
           </select></label>
         {doc && <span style={{ padding: '4px 10px', borderRadius: 20, background: st[0], border: `1px solid ${st[1]}`, color: st[2], fontSize: 11.5, fontWeight: 800, textTransform: 'capitalize', display: 'inline-flex', alignItems: 'center', gap: 4 }}>{['approved', 'closed'].includes(doc.status) && <Lock size={11}/>}{doc.status}</span>}
+        {doc && <button onClick={() => setShowReport(true)} title="PDF report for management, with or without your e-signature" style={btn('#fff', '#C7D2FE', '#4338CA')}><FileText size={13}/> Report</button>}
         {doc && <button onClick={() => exportExcel(doc, m, po)} style={btn('#fff', '#CBD5E1', '#334155')}><Download size={13}/> Excel</button>}
         {canEdit && <button onClick={() => setShowNew(true)} style={btn('#1D4ED8', '#1D4ED8', '#fff')}><Plus size={13}/> New year budget</button>}
       </div>
@@ -159,6 +161,7 @@ export default function Budget() {
           {tab === 'history' && <HistoryTab doc={doc} canEdit={canEdit} onSaved={refresh}/>}
         </>)}
 
+      {showReport && doc && <ReportDialog doc={doc} m={m} prev={prev} po={po} userName={user?.name || ''} onClose={() => setShowReport(false)}/>}
       {showNew && <NewYear years={years} suggested={years.some(y => y.year === year) ? Math.max(...years.map(y => y.year)) + 1 : year}
         onClose={() => setShowNew(false)} onCreated={d => { setShowNew(false); setYear(d.year); refresh(d); setTab('plan'); }}/>}
     </div>
@@ -178,7 +181,6 @@ function Overview({ doc, m, po, prev, years }: { doc: BudgetDoc; m: number; po: 
   // forecast line: from the last actual month to the year-end forecast
   if (m > 0 && m < 12) { const restPlan = y.monthly.slice(m).map(r => r.budget), totRest = sum(restPlan), extra = a.forecast - a.ytdA; let run = a.ytdA; cum[m - 1].forecast = Math.round(run); for (let i = m; i < 12; i++) { run += totRest ? extra * restPlan[i - m] / totRest : extra / (12 - m); cum[i].forecast = Math.round(run); } }
   const ragAll = m ? (Math.abs(fyVarP) <= doc.amberPct ? 'good' : Math.abs(fyVarP) <= doc.redPct ? 'warn' : 'bad') : 'none';
-  const cats = [...y.byCat].sort((p, q) => (q.ytdA - q.ytdB) - (p.ytdA - p.ytdB));
   const prevYear = prev ? years.find(x => x.year === prev.year) : undefined;
 
   return (
@@ -267,16 +269,21 @@ function Overview({ doc, m, po, prev, years }: { doc: BudgetDoc; m: number; po: 
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-start' }}>
         {/* category status */}
         <div className="glass-card" style={{ ...card, flex: '2 1 560px', minWidth: 0 }}>
-          <div style={{ fontWeight: 800, fontSize: 13.5, color: '#1E293B', marginBottom: 8 }}>By category — biggest overspend first</div>
+          <div style={{ fontWeight: 800, fontSize: 13.5, color: '#1E293B' }}>By category — Fixed, Variable and Project separately</div>
+          <div style={{ fontSize: 11.5, color: '#64748B', marginBottom: 8 }}>Every category is listed, also when it has no budget (0). Biggest overspend first within each type.</div>
           <div style={{ overflowX: 'auto' }}>
             <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 720 }}>
-              <thead><tr><th style={{ ...th, textAlign: 'left' }}>Category</th><th style={{ ...th, textAlign: 'left' }}>Type</th><th style={th}>Annual</th><th style={th}>Budget to date</th><th style={th}>Actual to date</th><th style={th}>Variance</th><th style={th}>Forecast</th><th style={th}>Used</th><th style={{ ...th, textAlign: 'left' }}>Status</th></tr></thead>
-              <tbody>{cats.map(c => { const v = c.ytdA - c.ytdB, vp = c.ytdB ? v / c.ytdB * 100 : 0; return (
-                <tr key={c.type + c.category}><td style={{ ...tdL, fontWeight: 600 }}>{c.category}</td><td style={tdL}><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: TYPE_COLOR[c.type], marginRight: 5 }}/>{TYPE_LABEL[c.type]}</td>
-                  <td style={td}>{fmt(c.annual)}</td><td style={td}>{fmt(c.ytdB)}</td><td style={td}>{fmt(c.ytdA)}</td><td style={td}><VarText v={v} p={vp}/></td><td style={td}>{fmt(c.forecast)}</td>
-                  <td style={td}>{c.annual ? (c.ytdA / c.annual * 100).toFixed(0) : 0}%</td><td style={tdL}><RagBadge r={m ? (c.ytdB ? (vp > doc.redPct ? 'bad' : vp > doc.amberPct ? 'warn' : vp < -doc.redPct ? 'under' : 'good') : 'none') : 'none'}/></td></tr>); })}
-                <tr style={{ background: '#F8FAFC' }}><td style={{ ...tdL, fontWeight: 800 }} colSpan={2}>Total</td><td style={{ ...td, fontWeight: 800 }}>{fmt(a.annual)}</td><td style={{ ...td, fontWeight: 700 }}>{fmt(a.ytdB)}</td><td style={{ ...td, fontWeight: 700 }}>{fmt(a.ytdA)}</td><td style={td}><VarText v={varA} p={varP}/></td><td style={{ ...td, fontWeight: 700 }}>{fmt(a.forecast)}</td><td style={td}>{a.annual ? (a.ytdA / a.annual * 100).toFixed(0) : 0}%</td><td style={tdL}/></tr>
-              </tbody>
+              <thead><tr><th style={{ ...th, textAlign: 'left' }}>Category</th><th style={th}>Annual</th><th style={th}>Budget to date</th><th style={th}>Actual to date</th><th style={th}>Variance</th><th style={th}>Forecast</th><th style={th}>Used</th><th style={{ ...th, textAlign: 'left' }}>Status</th></tr></thead>
+              {TYPES.map(t => { const rows = catRows(y, t), tt = y.byType[t], tv = tt.ytdA - tt.ytdB; return (
+                <tbody key={t} data-type={t}>
+                  <tr><td colSpan={8} style={{ ...tdL, paddingTop: 12, fontWeight: 800, color: '#1E293B', borderBottom: `2px solid ${TYPE_COLOR[t]}` }}><span style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 2, background: TYPE_COLOR[t], marginRight: 6 }}/>{TYPE_LABEL[t]} budget <span style={{ fontWeight: 400, color: '#64748B', fontSize: 11.5 }}>· {rows.filter(r => r.annual).length} of {rows.length} categories used</span></td></tr>
+                  {rows.map(c => { const v = c.ytdA - c.ytdB, vp = c.ytdB ? v / c.ytdB * 100 : 0, zeroRow = !c.annual && !c.ytdA; return (
+                    <tr key={c.category} style={zeroRow ? { color: '#94A3B8' } : undefined}><td style={{ ...tdL, fontWeight: zeroRow ? 400 : 600, paddingLeft: 22, color: zeroRow ? '#94A3B8' : undefined }}>{c.category}</td>
+                      <td style={td}>{fmt(c.annual)}</td><td style={td}>{fmt(c.ytdB)}</td><td style={td}>{fmt(c.ytdA)}</td><td style={td}>{zeroRow ? '0' : <VarText v={v} p={vp}/>}</td><td style={td}>{fmt(c.forecast)}</td>
+                      <td style={td}>{c.annual ? (c.ytdA / c.annual * 100).toFixed(0) : 0}%</td><td style={tdL}><RagBadge r={ragOf(c, m, doc.amberPct, doc.redPct)}/></td></tr>); })}
+                  <tr style={{ background: '#F8FAFC' }}><td style={{ ...tdL, fontWeight: 800 }}>{TYPE_LABEL[t]} total</td><td style={{ ...td, fontWeight: 800 }}>{fmt(tt.annual)}</td><td style={{ ...td, fontWeight: 700 }}>{fmt(tt.ytdB)}</td><td style={{ ...td, fontWeight: 700 }}>{fmt(tt.ytdA)}</td><td style={td}><VarText v={tv} p={tt.ytdB ? tv / tt.ytdB * 100 : 0}/></td><td style={{ ...td, fontWeight: 700 }}>{fmt(tt.forecast)}</td><td style={td}>{tt.annual ? (tt.ytdA / tt.annual * 100).toFixed(0) : 0}%</td><td style={tdL}><RagBadge r={ragOf(tt, m, doc.amberPct, doc.redPct)}/></td></tr>
+                </tbody>); })}
+              <tbody><tr style={{ background: '#EFF6FF' }}><td style={{ ...tdL, fontWeight: 800 }}>Grand total</td><td style={{ ...td, fontWeight: 800 }}>{fmt(a.annual)}</td><td style={{ ...td, fontWeight: 700 }}>{fmt(a.ytdB)}</td><td style={{ ...td, fontWeight: 700 }}>{fmt(a.ytdA)}</td><td style={td}><VarText v={varA} p={varP}/></td><td style={{ ...td, fontWeight: 700 }}>{fmt(a.forecast)}</td><td style={td}>{a.annual ? (a.ytdA / a.annual * 100).toFixed(0) : 0}%</td><td style={tdL}/></tr></tbody>
             </table>
           </div>
         </div>
@@ -672,6 +679,67 @@ function NewYear({ years, suggested, onClose, onCreated }: { years: YearSummary[
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16 }}>
           <button onClick={onClose} style={btn('#fff', '#CBD5E1', '#475569')}>Cancel</button>
           <button onClick={create} disabled={busy} style={btn('#1D4ED8', '#1D4ED8', '#fff')}><Plus size={13}/> {busy ? 'Creating…' : `Create ${year}`}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ────────────────────────────── Management report (PDF) ──────────────────────────────
+function ReportDialog({ doc, m, prev, po, userName, onClose }: { doc: BudgetDoc; m: number; prev?: YearSummary; po: { monthly: number[]; total: number } | null; userName: string; onClose: () => void }) {
+  const y = useMemo(() => yearCalc(doc, m), [doc, m]);
+  const [withSig, setWithSig] = useState(true), [pw, setPw] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const [hasSig, setHasSig] = useState<boolean | null>(null), [name, setName] = useState(userName), [byLine, setByLine] = useState('');
+  const [lines, setLines] = useState(true);
+  const asOf = m ? `actuals Jan–${MONTHS[m - 1]} ${doc.year}` : 'no actuals entered yet';
+  const [message, setMessage] = useState(`Dear Sir,\n\nPlease find the E&I budget report for ${doc.year} (${asOf}). The budget is ${doc.currency || 'AED'} ${fmt(y.envelope)} including contingency; the year-end forecast is ${fmt(y.all.forecast)} against the budget of ${fmt(y.all.annual)}.\n\nKindly review.`);
+  useEffect(() => { apiFetch('/api/signature').then((r: any) => { setHasSig(!!r.hasSignature); setByLine(r.byLine || r.defaultByLine || ''); if (!r.hasSignature) setWithSig(false); }).catch(() => setHasSig(false)); }, []);
+  const make = async () => {
+    setErr(''); setBusy(true);
+    try {
+      let signature = '', token = '';
+      if (withSig) {
+        if (!pw) { setErr('Enter your login password to use your signature'); setBusy(false); return; }
+        const r: any = await apiFetch('/api/signature/unlock', { method: 'POST', body: JSON.stringify({ password: pw }) });
+        signature = r.signature || ''; token = r.token || '';
+        if (!signature) { setErr('No signature saved — add it in the e-Signature module first'); setBusy(false); return; }
+      }
+      const file = await exportBudgetReportPDF(doc, { m, prev, po, message, lines, signer: { name: name.trim(), byLine: byLine.trim(), signature } });
+      if (token) apiFetch('/api/signature/used', { method: 'POST', body: JSON.stringify({ fileName: file }), headers: { 'x-signature-token': token } }).catch(() => {});
+      setPw(''); toast.success(`${file} downloaded`); onClose();
+    } catch (e: any) { setErr(e?.message || 'Could not create the report'); }
+    setBusy(false);
+  };
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(budgetSummaryText(doc, { m, signer: { name, byLine } })); toast.success('Summary copied — paste it into your message'); }
+    catch { toast.error('Could not copy'); }
+  };
+  const opt = (on: boolean): React.CSSProperties => ({ flex: '1 1 200px', padding: '10px 12px', borderRadius: 10, cursor: 'pointer', border: `2px solid ${on ? '#1D4ED8' : '#E2E8F0'}`, background: on ? '#EFF6FF' : '#fff', display: 'flex', gap: 8, alignItems: 'flex-start' });
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="glass-card" onClick={e => e.stopPropagation()} style={{ background: '#fff', padding: 20, width: '100%', maxWidth: 560, maxHeight: '90vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div><div style={{ fontSize: 16, fontWeight: 800, color: '#1E293B' }}>Budget report {doc.year} for management</div>
+          <div style={{ fontSize: 12, color: '#64748B' }}>PDF: key figures, Fixed / Variable / Project with every category, month by month, budget lines, benchmark checks and sign-off. Status: {doc.status} · {asOf}.</div></div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <label style={{ ...opt(withSig), opacity: hasSig === false ? 0.5 : 1 }}><input type="radio" name="sig" checked={withSig} disabled={!hasSig} onChange={() => setWithSig(true)} style={{ marginTop: 2 }}/>
+            <span><b style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 5 }}><PenLine size={13}/> With my e-signature</b><span style={{ fontSize: 11.5, color: '#64748B', display: 'block' }}>{hasSig === false ? 'No signature saved — add it in e-Signature' : 'Your saved signature and today’s date are placed in "Prepared by"'}</span></span></label>
+          <label style={opt(!withSig)}><input type="radio" name="sig" checked={!withSig} onChange={() => setWithSig(false)} style={{ marginTop: 2 }}/>
+            <span><b style={{ fontSize: 13 }}>Without signature</b><span style={{ fontSize: 11.5, color: '#64748B', display: 'block' }}>Blank signature line — sign by hand after printing</span></span></label>
+        </div>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <label style={{ flex: '1 1 200px', fontSize: 11.5, fontWeight: 700, color: '#475569', display: 'flex', flexDirection: 'column', gap: 3 }}>Prepared by<input value={name} onChange={e => setName(e.target.value)} style={inp}/></label>
+          <label style={{ flex: '1 1 200px', fontSize: 11.5, fontWeight: 700, color: '#475569', display: 'flex', flexDirection: 'column', gap: 3 }}>Designation ("By" line)<input value={byLine} onChange={e => setByLine(e.target.value)} placeholder="By E&I - Deputy Manager" style={inp}/></label>
+        </div>
+        <label style={{ fontSize: 11.5, fontWeight: 700, color: '#475569', display: 'flex', flexDirection: 'column', gap: 3 }}>Covering message (printed at the top)
+          <textarea value={message} onChange={e => setMessage(e.target.value)} rows={5} style={{ ...inp, resize: 'vertical', fontFamily: 'inherit' }}/></label>
+        <label style={{ fontSize: 12.5, color: '#334155', display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={lines} onChange={e => setLines(e.target.checked)}/> Include every budget line (description, category, payment, owner)</label>
+        {withSig && <label style={{ fontSize: 11.5, fontWeight: 700, color: '#475569', display: 'flex', flexDirection: 'column', gap: 3 }}><span style={{ display: 'flex', alignItems: 'center', gap: 5 }}><Lock size={12}/> Login password (to use your signature)</span>
+          <input type="password" value={pw} autoComplete="current-password" onChange={e => setPw(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') make(); }} style={inp}/></label>}
+        {err && <div role="alert" style={{ fontSize: 12.5, color: '#B91C1C', background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: 8, padding: '6px 10px' }}>{err}</div>}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          <button onClick={copy} title="Short summary text for WhatsApp / e-mail" style={{ ...btn('#fff', '#CBD5E1', '#334155'), marginRight: 'auto' }}><Copy size={13}/> Copy message text</button>
+          <button onClick={onClose} style={btn('#fff', '#CBD5E1', '#334155')}>Cancel</button>
+          <button onClick={make} disabled={busy} style={btn('#1D4ED8', '#1D4ED8', '#fff')}><Download size={13}/> {busy ? 'Creating…' : withSig ? 'Sign & download PDF' : 'Download PDF'}</button>
         </div>
       </div>
     </div>
