@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Wallet, Plus, Save, Send, CheckCircle2, RotateCcw, Lock, Trash2, Download, TrendingUp, TrendingDown, CalendarRange,
-  LayoutDashboard, ListChecks, History as HistoryIcon, BarChart3, AlertTriangle, XCircle, MinusCircle, ChevronDown, ChevronRight, FolderKanban, Info } from 'lucide-react';
+  LayoutDashboard, ListChecks, History as HistoryIcon, Wand2, BarChart3, AlertTriangle, XCircle, MinusCircle, ChevronDown, ChevronRight, FolderKanban, Info } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, LineChart, Line, ReferenceLine } from 'recharts';
 import * as XLSX from 'xlsx';
 import { apiFetch } from '../utils/api';
@@ -9,7 +9,7 @@ import { useAuth } from '../context/AuthContext';
 import { levelOf } from '../config/modules';
 import {
   type BudgetDoc, type BudgetLine, type BudgetType, type YearSummary, type Rag, MONTHS, TYPES, TYPE_LABEL, TYPE_HELP, TYPE_COLOR, C_BUDGET, C_ACTUAL,
-  STATUS_COLOR, RAG_LABEL, sum, sumTo, fmt, fmtK, pct, phase, lastActualMonth, lineCalc, yearCalc, benchmarkChecks,
+  STATUS_COLOR, RAG_LABEL, CATEGORIES, NO_CATEGORY, TEMPLATE_DESCRIPTIONS, guessCategory, sum, sumTo, fmt, fmtK, pct, phase, lastActualMonth, lineCalc, yearCalc, benchmarkChecks,
 } from '../utils/budgetCalc';
 
 // E&I Budget: yearly plan (Fixed / Variable / Project) for management, monthly actual tracking,
@@ -290,6 +290,29 @@ function Overview({ doc, m, po, prev, years }: { doc: BudgetDoc; m: number; po: 
   );
 }
 
+// lines whose Category looks like an item name: not a standard category and used on this line only
+// and whose description is generic (empty, the template text, or the same text on several lines)
+const itemNameLines = (lines: BudgetLine[], t: BudgetType) => lines.filter(l => {
+  if (l.type !== t || !l.category || CATEGORIES[t].includes(l.category)) return false;
+  if (lines.filter(x => x.type === t && x.category === l.category).length > 1) return false;
+  const d = l.description.trim();
+  return !d || TEMPLATE_DESCRIPTIONS.has(d) || lines.filter(x => x.type === t && x.description.trim() === d).length > 1;
+});
+
+// Category dropdown: standard heads for the type, categories already used in this budget, or a new one
+function CategorySelect({ type, value, used, onChange }: { type: BudgetType; value: string; used: string[]; onChange: (v: string) => void }) {
+  const std = CATEGORIES[type], extra = [...new Set(used.filter(c => c && !std.includes(c)))].sort();
+  return (
+    <select value={value} onChange={e => { const v = e.target.value; if (v !== '__new') return onChange(v); const n = (window.prompt('New category name') || '').trim().slice(0, 80); if (n) onChange(n); }}
+      style={{ ...inp, color: value ? '#1E293B' : '#94A3B8' }}>
+      <option value="">— Select —</option>
+      {std.map(c => <option key={c} value={c}>{c}</option>)}
+      {extra.length > 0 && <optgroup label="Used in this budget">{extra.map(c => <option key={c} value={c}>{c}</option>)}</optgroup>}
+      <option value="__new">+ New category…</option>
+    </select>
+  );
+}
+
 // ────────────────────────────── Budget plan ──────────────────────────────
 function Plan({ doc, canEdit, onSaved }: { doc: BudgetDoc; canEdit: boolean; onSaved: (d: BudgetDoc) => void }) {
   const locked = ['approved', 'closed'].includes(doc.status), editable = canEdit && !locked;
@@ -321,6 +344,15 @@ function Plan({ doc, canEdit, onSaved }: { doc: BudgetDoc; canEdit: boolean; onS
     setLines(x => [...x, newLine('project', { category: p.type ? String(p.type).replace(/\b\w/g, (c: string) => c.toUpperCase()) : 'Project', description: p.name, projectRef: p.projectNo || '', owner: p.projectManager || '', basis: `Projects module: budget ${fmt(p.budget)}, spent ${fmt(p.spent || 0)}`, planned: phase(rest, sum(shape) ? shape : undefined) })]);
     setDirty(true); toast.success(`Added ${p.name}`);
   };
+  // older lines kept the item name in Category (e.g. "AMC-UPS"): move it to Description and pick a standard category
+  const tidy = (t: BudgetType) => {
+    const hit = itemNameLines(lines, t);
+    if (!hit.length || !window.confirm(`Move the item names of ${hit.length} ${TYPE_LABEL[t].toLowerCase()} line(s) from Category to Description, and choose a matching category?\n\nThe old description goes to Remarks. Nothing is saved until you press Save changes.`)) return;
+    setLines(x => x.map(l => { if (!hit.includes(l)) return l;
+      const old = l.description.trim();
+      return { ...l, description: l.category, category: guessCategory(`${l.category} ${old}`, t), remarks: old && !TEMPLATE_DESCRIPTIONS.has(old) && !l.remarks.includes(old) ? (l.remarks ? `${l.remarks} · ${old}` : old) : l.remarks }; }));
+    setDirty(true); toast.success('Moved — check the categories, then Save changes');
+  };
   const tot = sum(lines.map(l => sum(l.planned))), cont = tot * (hdr.contingencyPct || 0) / 100;
 
   return (
@@ -348,7 +380,7 @@ function Plan({ doc, canEdit, onSaved }: { doc: BudgetDoc; canEdit: boolean; onS
           <div style={{ overflowX: 'auto' }}>
             <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 980 }}>
               <thead><tr>
-                <th style={{ ...th, width: 22 }}/><th style={{ ...th, textAlign: 'left', minWidth: 130 }}>Category</th><th style={{ ...th, textAlign: 'left', minWidth: 190 }}>Description</th>
+                <th style={{ ...th, width: 22 }}/><th style={{ ...th, textAlign: 'left', minWidth: 210 }}>Description</th><th style={{ ...th, textAlign: 'left', minWidth: 170 }}>Category <span style={{ fontWeight: 400, color: '#94A3B8' }}>(optional)</span></th>
                 <th style={{ ...th, textAlign: 'left', minWidth: 100 }}>Owner</th><th style={{ ...th, textAlign: 'left', minWidth: 150 }}>Basis / driver</th>
                 <th style={{ ...th, textAlign: 'left', minWidth: 92 }}>Nature</th><th style={{ ...th, minWidth: 100 }}>Annual</th><th style={th}>Per month</th><th style={th}>Last yr actual</th><th style={th}>Change</th>{editable && <th style={th}/>}
               </tr></thead>
@@ -356,7 +388,9 @@ function Plan({ doc, canEdit, onSaved }: { doc: BudgetDoc; canEdit: boolean; onS
                 {ls.map(l => { const k = keyOf(l), a = sum(l.planned), ch = l.priorActual ? (a - l.priorActual) / l.priorActual * 100 : null, even = Math.max(...l.planned) - Math.min(...l.planned) <= 12; return (<Fragment key={k}>
                   <tr>
                     <td style={td}><button title="Monthly phasing" onClick={() => setOpen(open === k ? '' : k)} style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 0, color: '#64748B' }}>{open === k ? <ChevronDown size={14}/> : <ChevronRight size={14}/>}</button></td>
-                    {(['category', 'description', 'owner', 'basis'] as const).map(f => <td key={f} style={tdL}>{editable ? <input value={l[f]} onChange={e => upd(k, { [f]: e.target.value })} style={inp} placeholder={f === 'basis' ? (t === 'variable' ? 'e.g. 12 motors × 4,500' : t === 'fixed' ? 'e.g. contract value' : 'e.g. quotation ref.') : ''}/> : <span style={{ whiteSpace: 'normal' }}>{l[f] || <span style={{ color: '#CBD5E1' }}>—</span>}{f === 'description' && l.projectRef ? <span style={{ color: '#64748B' }}> · {l.projectRef}</span> : null}</span>}</td>)}
+                    <td style={tdL}>{editable ? <input value={l.description} onChange={e => upd(k, { description: e.target.value })} style={inp} placeholder={t === 'fixed' ? 'e.g. AMC - UPS' : t === 'variable' ? 'e.g. VFD spares' : 'e.g. Furnace MCC replacement'}/> : <span style={{ whiteSpace: 'normal', fontWeight: 600 }}>{l.description || <span style={{ color: '#CBD5E1' }}>—</span>}{l.projectRef ? <span style={{ color: '#64748B', fontWeight: 400 }}> · {l.projectRef}</span> : null}</span>}</td>
+                    <td style={tdL}>{editable ? <CategorySelect type={t} value={l.category} used={lines.filter(x => x.type === t).map(x => x.category)} onChange={v => upd(k, { category: v })}/> : <span style={{ color: l.category ? '#334155' : '#CBD5E1' }}>{l.category || '—'}</span>}</td>
+                    {(['owner', 'basis'] as const).map(f => <td key={f} style={tdL}>{editable ? <input value={l[f]} onChange={e => upd(k, { [f]: e.target.value })} style={inp} placeholder={f === 'basis' ? (t === 'variable' ? 'e.g. 12 motors × 4,500' : t === 'fixed' ? 'e.g. contract value' : 'e.g. quotation ref.') : ''}/> : <span style={{ whiteSpace: 'normal' }}>{l[f] || <span style={{ color: '#CBD5E1' }}>—</span>}</span>}</td>)}
                     <td style={tdL}>{editable ? <select value={l.nature} onChange={e => upd(k, { nature: e.target.value as 'OPEX' | 'CAPEX' })} style={inp}><option>OPEX</option><option>CAPEX</option></select> : l.nature}</td>
                     <td style={td}>{editable ? <input type="number" min={0} value={a || ''} onChange={e => setAnnual(l, Math.max(0, Number(e.target.value) || 0))} style={{ ...inp, textAlign: 'right' }} placeholder="0"/> : <b>{fmt(a)}</b>}</td>
                     <td style={{ ...td, color: '#64748B' }}>{even ? fmt(l.planned[0]) : <span title="Not evenly spread — open the row to see each month">varies</span>}</td>
@@ -383,6 +417,7 @@ function Plan({ doc, canEdit, onSaved }: { doc: BudgetDoc; canEdit: boolean; onS
             </table>
           </div>
           {editable && <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+            {itemNameLines(lines, t).length > 0 && <button title="Lines whose Category holds an item name: move it to Description and choose a standard category" onClick={() => tidy(t)} style={btn('#fff', '#A7F3D0', '#047857')}><Wand2 size={13}/> Move item names to Description</button>}
             <button onClick={() => { const l = newLine(t); setLines(x => [...x, l]); setOpen(l.key!); setDirty(true); }} style={btn('#fff', '#C7D2FE', '#4338CA')}><Plus size={13}/> Add {TYPE_LABEL[t].toLowerCase()} line</button>
             {t === 'project' && <button onClick={addProjects} style={btn('#fff', '#FDE68A', '#92400E')}><FolderKanban size={13}/> {projects ? 'Hide projects' : 'Add from Projects'}</button>}
           </div>}
@@ -440,12 +475,12 @@ function Tracking({ doc, m, po, canEdit, onSaved }: { doc: BudgetDoc; m: number;
           </div>
           <div style={{ overflowX: 'auto' }}>
             <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 760 }}>
-              <thead><tr><th style={{ ...th, textAlign: 'left' }}>Type</th><th style={{ ...th, textAlign: 'left' }}>Category / description</th><th style={th}>Budget {MONTHS[month]}</th><th style={{ ...th, minWidth: 120 }}>Actual {MONTHS[month]}</th><th style={th}>Variance</th><th style={th}>Budget to date</th><th style={th}>Actual to date</th><th style={{ ...th, textAlign: 'left' }}>Status to date</th></tr></thead>
+              <thead><tr><th style={{ ...th, textAlign: 'left' }}>Type</th><th style={{ ...th, textAlign: 'left' }}>Description · category</th><th style={th}>Budget {MONTHS[month]}</th><th style={{ ...th, minWidth: 120 }}>Actual {MONTHS[month]}</th><th style={th}>Variance</th><th style={th}>Budget to date</th><th style={th}>Actual to date</th><th style={{ ...th, textAlign: 'left' }}>Status to date</th></tr></thead>
               <tbody>{TYPES.flatMap(t => doc.lines.filter(l => l.type === t).map(l => {
                 const b = l.planned[month] || 0, a = Number(val(l)) || 0, act = l.actual.map((x, i) => i === month ? a : x), yb = sumTo(l.planned, month + 1), ya = sumTo(act, month + 1), vp = yb ? (ya - yb) / yb * 100 : 0; return (
                 <tr key={l._id}>
                   <td style={tdL}><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: TYPE_COLOR[t], marginRight: 5 }}/>{TYPE_LABEL[t]}</td>
-                  <td style={{ ...tdL, whiteSpace: 'normal' }}><b>{l.category || '—'}</b>{l.description && <span style={{ color: '#64748B' }}> · {l.description}</span>}</td>
+                  <td style={{ ...tdL, whiteSpace: 'normal' }}><b>{l.description || l.category || '—'}</b>{l.category && l.description && <span style={{ color: '#64748B' }}> · {l.category}</span>}</td>
                   <td style={td}>{fmt(b)}</td>
                   <td style={td}>{editable ? <input type="number" value={val(l)} placeholder="0" onChange={e => setDraft(d => ({ ...d, [l._id!]: e.target.value }))} style={{ ...inp, textAlign: 'right', borderColor: draft[l._id!] !== undefined ? '#60A5FA' : '#CBD5E1' }}/> : fmt(a)}</td>
                   <td style={td}>{a || b ? <VarText v={a - b}/> : '—'}</td>
@@ -464,7 +499,7 @@ function Tracking({ doc, m, po, canEdit, onSaved }: { doc: BudgetDoc; m: number;
             <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 1300 }}>
               <thead><tr><th style={{ ...th, textAlign: 'left', minWidth: 170 }}>Line</th><th style={{ ...th, textAlign: 'left' }}>&nbsp;</th>{MONTHS.map(mo => <th key={mo} style={th}>{mo}</th>)}<th style={th}>Year</th><th style={th}>To date var.</th><th style={th}>Forecast</th><th style={{ ...th, textAlign: 'left' }}>Status</th></tr></thead>
               <tbody>{TYPES.flatMap(t => doc.lines.filter(l => l.type === t).map(l => { const c = lineCalc(l, m, doc.amberPct, doc.redPct); return [
-                <tr key={l._id + 'b'}><td rowSpan={2} style={{ ...tdL, whiteSpace: 'normal', borderBottom: '1px solid #E2E8F0' }}><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: TYPE_COLOR[t], marginRight: 5 }}/><b>{l.category || '—'}</b><div style={{ fontSize: 11, color: '#64748B' }}>{l.description}</div></td>
+                <tr key={l._id + 'b'}><td rowSpan={2} style={{ ...tdL, whiteSpace: 'normal', borderBottom: '1px solid #E2E8F0' }}><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: TYPE_COLOR[t], marginRight: 5 }}/><b>{l.description || l.category || '—'}</b><div style={{ fontSize: 11, color: '#64748B' }}>{l.description ? l.category : ''}</div></td>
                   <td style={{ ...tdL, color: C_BUDGET, fontWeight: 700, fontSize: 11 }}>Budget</td>{l.planned.map((v, i) => <td key={i} style={{ ...td, color: '#475569' }}>{fmt(v)}</td>)}<td style={{ ...td, fontWeight: 700 }}>{fmt(c.annual)}</td>
                   <td rowSpan={2} style={{ ...td, borderBottom: '1px solid #E2E8F0' }}><VarText v={c.varA} p={c.varP}/></td><td rowSpan={2} style={{ ...td, fontWeight: 700, borderBottom: '1px solid #E2E8F0' }}>{fmt(c.forecast)}</td><td rowSpan={2} style={{ ...tdL, borderBottom: '1px solid #E2E8F0' }}><RagBadge r={c.rag}/></td></tr>,
                 <tr key={l._id + 'a'}><td style={{ ...tdL, color: '#C2410C', fontWeight: 700, fontSize: 11, borderBottom: '1px solid #E2E8F0' }}>Actual</td>{l.actual.map((v, i) => <td key={i} style={{ ...td, borderBottom: '1px solid #E2E8F0', color: v > (l.planned[i] || 0) * (1 + doc.amberPct / 100) && v ? '#B91C1C' : '#1E293B' }}>{v ? fmt(v) : i < m ? '0' : '—'}</td>)}<td style={{ ...td, fontWeight: 700, borderBottom: '1px solid #E2E8F0' }}>{fmt(sum(l.actual))}</td></tr>]; }))}
@@ -485,7 +520,7 @@ function YearOnYear({ years, current, canEdit, onNew }: { years: YearSummary[]; 
   const chart = rows.map(r => ({ year: String(r.year), Fixed: r.fixed, Variable: r.variable, Project: r.project, Actual: r.actual }));
   // category comparison across years (actual where present, else budget)
   const cats = new Map<string, Record<number, { b: number; a: number }>>();
-  Object.values(docs).forEach(d => d.lines.forEach(l => { const k = `${TYPE_LABEL[l.type]} · ${l.category || 'Other'}`; if (!cats.has(k)) cats.set(k, {}); const r = cats.get(k)!; r[d.year] = r[d.year] || { b: 0, a: 0 }; r[d.year].b += sum(l.planned); r[d.year].a += sum(l.actual); }));
+  Object.values(docs).forEach(d => d.lines.forEach(l => { const k = `${TYPE_LABEL[l.type]} · ${l.category || NO_CATEGORY}`; if (!cats.has(k)) cats.set(k, {}); const r = cats.get(k)!; r[d.year] = r[d.year] || { b: 0, a: 0 }; r[d.year].b += sum(l.planned); r[d.year].a += sum(l.actual); }));
   const ys = years.map(y => y.year);
 
   return (
@@ -620,8 +655,8 @@ function exportExcel(doc: BudgetDoc, m: number, po: { monthly: number[] } | null
     ['Variance', ...y.monthly.map(r => r0(r.actual - r.budget)), r0(sum(y.monthly.map(r => r.actual - r.budget)))],
     ...(po ? [['PO committed', ...po.monthly.map(r0), r0(sum(po.monthly))]] : [])];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(summary), 'Summary');
-  const lines = [['Type', 'Category', 'Description', 'Owner', 'Basis', 'Nature', 'Project ref', ...MONTHS.map(x => `Budget ${x}`), 'Annual budget', ...MONTHS.map(x => `Actual ${x}`), 'Actual total', 'Variance to date', 'Forecast', 'Last year actual', 'Status', 'Remarks'],
-    ...y.lines.map(({ line: l, c }) => [TYPE_LABEL[l.type], l.category, l.description, l.owner, l.basis, l.nature, l.projectRef, ...l.planned.map(r0), r0(c.annual), ...l.actual.map(r0), r0(sum(l.actual)), r0(c.varA), r0(c.forecast), r0(l.priorActual), RAG_LABEL[c.rag], l.remarks])];
+  const lines = [['Type', 'Description', 'Category', 'Owner', 'Basis', 'Nature', 'Project ref', ...MONTHS.map(x => `Budget ${x}`), 'Annual budget', ...MONTHS.map(x => `Actual ${x}`), 'Actual total', 'Variance to date', 'Forecast', 'Last year actual', 'Status', 'Remarks'],
+    ...y.lines.map(({ line: l, c }) => [TYPE_LABEL[l.type], l.description, l.category, l.owner, l.basis, l.nature, l.projectRef, ...l.planned.map(r0), r0(c.annual), ...l.actual.map(r0), r0(sum(l.actual)), r0(c.varA), r0(c.forecast), r0(l.priorActual), RAG_LABEL[c.rag], l.remarks])];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(lines), 'Lines');
   XLSX.writeFile(wb, `EI_Budget_${doc.year}.xlsx`);
 }
