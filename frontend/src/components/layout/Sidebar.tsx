@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { apiFetch } from '../../utils/api';
+import { useNotifSummary } from '../../utils/notifStore';
 import { canSeePage } from '../../config/access';
 import { DEPT_ABBR, DEPT_NAME } from '../../config/dept';
 
@@ -162,6 +163,8 @@ export default function Sidebar({ collapsed, onToggle, isMobile, mobileOpen }: S
     load(); const t = setInterval(load, 120_000); window.addEventListener('svc-changed', load);
     return () => { clearInterval(t); window.removeEventListener('svc-changed', load); };
   }, [user?.role, user?.id]);
+  const notif = useNotifSummary();
+  const allBadges: Record<string, number> = { ...badges, '/notifications': notif?.total || 0 };
   const badge = (n?: number, title = '') => n ? <span data-badge title={title} style={{ marginLeft: 'auto', minWidth: 18, height: 18, padding: '0 5px', borderRadius: 9, background: '#DC2626', color: '#fff', fontSize: 10.5, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{n}</span> : null;
   const svcTitle = ['manager', 'deputy_manager'].includes(user?.role || '') ? 'Gate passes waiting for your approval / your requests to act on' : 'Your requests approved (print gate pass) or returned';
   // Hide pages this role can't open (groups with no allowed pages disappear)
@@ -267,6 +270,7 @@ export default function Sidebar({ collapsed, onToggle, isMobile, mobileOpen }: S
               >
                 <span style={{ flexShrink: 0 }}>{item.icon}</span>
                 {!collapsed && <span>{item.label}</span>}
+                {!collapsed && item.path === '/notifications' && badge(allBadges['/notifications'], 'To acknowledge / unread')}
               </NavLink>
             );
           }
@@ -290,7 +294,7 @@ export default function Sidebar({ collapsed, onToggle, isMobile, mobileOpen }: S
                 {!collapsed && (
                   <>
                     <span style={{ flex: 1 }}>{item.label}</span>
-                    {!isOpen && badge(item.children?.reduce((n, c) => n + (badges[c.path] || 0), 0))}
+                    {!isOpen && badge(item.children?.reduce((n, c) => n + (allBadges[c.path] || 0), 0))}
                     <span style={{ color: '#9CA3AF', transition: 'transform 0.2s', transform: isOpen ? 'rotate(90deg)' : '' }}>
                       <ChevronRight size={13} />
                     </span>
@@ -312,7 +316,7 @@ export default function Sidebar({ collapsed, onToggle, isMobile, mobileOpen }: S
                     >
                       {child.icon && <span style={{ flexShrink: 0 }}>{child.icon}</span>}
                       <span>{child.label}</span>
-                      {badge(badges[child.path], child.path === '/purchase/service' ? svcTitle : '')}
+                      {badge(allBadges[child.path], child.path === '/purchase/service' ? svcTitle : '')}
                     </NavLink>
                   ))}
                 </div>

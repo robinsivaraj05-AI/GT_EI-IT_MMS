@@ -1,4 +1,5 @@
 import { Router, Request } from 'express';
+import { notifyAssignment, closeFor } from '../services/notify';
 import { Task, TaskTemplate } from '../models/Task';
 import User from '../models/User';
 
@@ -102,6 +103,10 @@ router.get('/', async (req, res) => {
   res.json((await Task.find({ audience }).sort({ dueDate: 1 }).lean()).map(out));
 });
 
+// tell the person a task is assigned to (manual tasks); close it when done / skipped
+const tellTask = (req: any, t: any) => notifyAssignment({ req, refType: 'task', refId: String(t._id), kind: 'task', toName: t.assignedTo, toEmpId: t.assignedEmpId,
+  title: `Task assigned to you: ${t.title}`, body: t.description || '', link: t.audience === 'manager' ? '/tasks/manager' : '/tasks/engineer',
+  priority: t.priority === 'High' ? 'High' : 'Normal', dueDate: t.dueDate || '' });
 const FIELDS = ['title', 'description', 'dueDate', 'link', 'category', 'priority', 'assignedTo', 'assignedEmpId'];
 const pick = (b: any) => Object.fromEntries(FIELDS.filter(k => b?.[k] !== undefined).map(k => [k, String(b[k]).trim()]));
 router.post('/', async (req, res) => {
@@ -113,6 +118,7 @@ router.post('/', async (req, res) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(b.dueDate || '')) return res.status(400).json({ message: 'Select the due date' });
   if (b.priority && !['High', 'Normal', 'Low'].includes(b.priority)) b.priority = 'Normal';
   const doc = await Task.create({ ...b, audience, source: 'manual', status: 'Open', createdBy: await who(req) });
+  if (b.assignedTo || b.assignedEmpId) await tellTask(req, doc);
   res.status(201).json(out(doc));
 });
 router.put('/:id', async (req, res) => {
@@ -121,7 +127,9 @@ router.put('/:id', async (req, res) => {
   if (!canWork(req, t.audience)) return res.status(403).json({ message: 'Not allowed' });
   const b: any = pick(req.body);
   if (b.title === '') return res.status(400).json({ message: 'Enter the task' });
-  res.json(out(await Task.findByIdAndUpdate(req.params.id, { $set: b }, { new: true })));
+  const n: any = await Task.findByIdAndUpdate(req.params.id, { $set: b }, { new: true });
+  if (n && n.status === 'Open' && (n.assignedTo || n.assignedEmpId) && (n.assignedTo !== t.assignedTo || n.assignedEmpId !== t.assignedEmpId)) await tellTask(req, n);
+  res.json(out(n));
 });
 // complete / skip / reopen
 router.post('/:id/status', async (req, res) => {
@@ -134,7 +142,9 @@ router.post('/:id/status', async (req, res) => {
   if (status === 'Skipped' && !remarks) return res.status(400).json({ message: 'Give a reason for skipping' });
   if (status === 'Open' && !isManager(req) && t.completedBy && !t.completedBy.includes(`(${(req as any).user?.email})`)) return res.status(403).json({ message: 'Only the person who completed it or a manager can reopen it' });
   const set: any = status === 'Open' ? { status, completedAt: null, completedBy: '' } : { status, completedAt: new Date(), completedBy: await who(req), remarks };
-  res.json(out(await Task.findByIdAndUpdate(req.params.id, { $set: set }, { new: true })));
+  const n: any = await Task.findByIdAndUpdate(req.params.id, { $set: set }, { new: true });
+  if (status !== 'Open') await closeFor('task', String(n._id), `Task ${status.toLowerCase()}`);
+  res.json(out(n));
 });
 router.delete('/:id', async (req, res) => {
   const t: any = await Task.findById(req.params.id).lean();

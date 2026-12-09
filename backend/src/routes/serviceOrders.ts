@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import ServiceOrder, { SERVICE_PURPOSES } from '../models/ServiceOrder';
 import { signatureOf } from './signature';
+import { notifyApprovers, notifyAssignment, closeFor } from '../services/notify';
 
 // /api/service-orders — material sent out for service / repair, with a returnable gate pass.
 // Engineers raise requests, send, follow up and receive; Manager / Deputy approve the gate pass, close and delete.
@@ -60,6 +61,12 @@ async function nextNo(field: 'srNo' | 'gatePassNo', prefix: string) {
   return `${prefix}${String(max + 1).padStart(4, '0')}`;
 }
 
+// tell Manager / Deputy that a gate pass is waiting for them
+async function askApprovers(req: any, d: any) {
+  const items = (d.items || []).map((i: any) => `${i.qty ?? ''} ${i.unit ?? ''} ${i.description}`.trim()).join('; ');
+  await notifyApprovers({ req, refType: 'service-order', refId: String(d._id), title: `Gate pass approval: ${d.srNo} — ${d.vendor}`, body: `${d.purpose || ''}${d.priority === 'Urgent' ? ' (URGENT)' : ''} · ${items}`, link: `/purchase/service?open=${encodeURIComponent(d.srNo)}`, priority: d.priority === 'Urgent' ? 'Urgent' : 'Normal' });
+}
+
 router.get('/', async (req: Request, res: Response) => {
   const rows: any[] = await ServiceOrder.find({}).lean();
   res.json(rows.map(r => out(r, true, uid(req))).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))));
@@ -101,6 +108,7 @@ router.post('/', async (req: Request, res: Response) => {
     d.history.push({ at: now, by: who(req), action: `Gate pass ${d.gatePassNo} approved (self-approved${st!.s.image ? ', signed' : ''})`, note: '' });
   }
   await d.save();
+  if (d.status === 'pending_approval') await askApprovers(req, d);
   res.status(201).json(out(d, false, uid(req)));
 });
 
@@ -235,6 +243,17 @@ router.post('/:id/action', async (req: Request, res: Response) => {
     default: return bad('Unknown action');
   }
   await d.save();
+  // notifications: gate pass waiting → Manager / Deputy; decided → the approvers' ones close and the requester is told
+  const link = `/purchase/service?open=${encodeURIComponent(d.srNo)}`;
+  if (a === 'submit') await askApprovers(req, d);
+  if (a === 'approve' || a === 'reject' || a === 'cancel') {
+    await closeFor('service-order', String(d._id), a === 'approve' ? `Approved by ${by}` : a === 'reject' ? `Returned by ${by}` : 'Cancelled');
+    if (a !== 'cancel' && d.requestedById && d.requestedById !== uid(req)) {
+      const name = d.preparedSign?.name || d.requestedBy || d.createdBy;
+      await notifyAssignment({ req, refType: 'service-order-reply', refId: String(d._id), kind: 'approval', toName: name, toUserId: d.requestedById, requireAck: false, link,
+        title: a === 'approve' ? `Gate pass ${d.gatePassNo} approved — ${d.srNo}` : `${d.srNo} returned to you`, body: a === 'approve' ? 'Print the gate pass and send the material out.' : `Reason: ${note}` });
+    }
+  }
   res.json(out(d, false, uid(req)));
 });
 

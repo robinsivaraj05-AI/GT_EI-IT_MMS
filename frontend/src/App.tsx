@@ -57,6 +57,7 @@ import ServiceOrders from './pages/ServiceOrders';
 import FinanceEIPurReport from './pages/FinanceEIPurReport';
 import AMC from './pages/AMC';
 import JobTracker from './pages/JobTracker';
+import Notifications from './pages/Notifications';
 import MaterialRequests from './pages/MaterialRequests';
 import ToolsLog from './pages/ToolsLog';
 import ToolsMaster from './pages/ToolsMaster';
@@ -167,7 +168,7 @@ export default function App() {
             <Route path="/finance/ei-pur-report"  element={<FinanceEIPurReport />} />
             <Route path="/reports" element={<Reports />} />
             <Route path="/signature" element={<ESignature />} />
-            <Route path="/notifications" element={<Placeholder title="Notifications Center" description="All system notifications, email alerts, escalation matrix, and notification history." />} />
+            <Route path="/notifications" element={<Notifications />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/activity-log" element={<ActivityLog />} />
           </Route>
