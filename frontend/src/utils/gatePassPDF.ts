@@ -4,7 +4,8 @@ import { COMPANY_NAME, COMPANY_LOC, DEPT_NAME } from '../config/dept';
 
 // Gate pass for material sent out for service / repair (A4 portrait).
 // One page per copy (Office / Security / Vendor); each with the items, vendor, purpose, expected return
-// and four sign boxes: Prepared by (optionally the e-signature), Approved by, Security (gate out), Received by vendor.
+// and four sign boxes: Prepared by and Approved by (each with the e-signature put on that step in MMS, if signed),
+// Security (gate out) and Received by vendor (signed by hand).
 
 export interface GatePassItem { description: string; make?: string; serialNo?: string; assetTag?: string; qty: number; unit?: string; fault?: string; estValue?: number }
 export interface GatePassData {
@@ -13,8 +14,10 @@ export interface GatePassData {
   section?: string; requestedBy?: string; reason?: string; expectedReturn?: string;
   approvedBy?: string; approvedAt?: string; sentAt?: string; vehicleNo?: string; carrier?: string; securityName?: string;
   items: GatePassItem[];
+  preparedSign?: GatePassSign; approvedSign?: GatePassSign; selfApproved?: boolean;
 }
-export interface GatePassOptions { copies: string[]; signer: { name: string; byLine: string; signature?: string } }
+export interface GatePassSign { name?: string; byLine?: string; at?: string; image?: string }
+export interface GatePassOptions { copies: string[] }
 
 type RGB = [number, number, number];
 const HEAD: RGB = [30, 58, 138];
@@ -45,7 +48,9 @@ export async function exportGatePassPDF(g: GatePassData, o: GatePassOptions) {
   const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
   const pw = pdf.internal.pageSize.getWidth(), ph = pdf.internal.pageSize.getHeight(), M = 12;
   const logo = await logoPng();
-  const sig = o.signer.signature ? { src: o.signer.signature, ...(await imgSize(o.signer.signature)) } : null;
+  const img = async (s?: GatePassSign) => s?.image ? { src: s.image, ...(await imgSize(s.image)) } : null;
+  const sigs = [await img(g.preparedSign), await img(g.approvedSign)];
+  const prep = g.preparedSign, appr = g.approvedSign;
   const copies = o.copies.length ? o.copies : ['Office copy'];
   const total = g.items.reduce((s, i) => s + (Number(i.estValue) || 0), 0);
 
@@ -93,8 +98,8 @@ export async function exportGatePassPDF(g: GatePassData, o: GatePassOptions) {
     if (y > ph - 52) y = ph - 52;
     const w = (pw - 2 * M - 3 * 4) / 4, boxH = 34;
     const boxes: Array<[string, string, string, string]> = [
-      ['Prepared by', o.signer.name, o.signer.byLine, sig ? dt(new Date()) : ''],
-      ['Approved by', g.approvedBy || '', g.approvedAt ? 'Approved in MMS' : '', g.approvedAt ? dt(g.approvedAt) : ''],
+      ['Prepared by', prep?.name || g.requestedBy || '', prep?.byLine || (prep?.at ? 'Sent for approval in MMS' : ''), prep?.at ? dt(prep.at) : ''],
+      [g.selfApproved ? 'Approved by (self)' : 'Approved by', appr?.name || g.approvedBy || '', appr?.byLine || (g.approvedAt ? 'Approved in MMS' : ''), g.approvedAt ? dt(g.approvedAt) : ''],
       ['Security (gate out)', g.securityName || '', g.sentAt ? 'Time out' : '', g.sentAt ? dt(g.sentAt, true) : ''],
       ['Received by (vendor)', '', 'Name, signature & stamp', ''],
     ];
@@ -102,7 +107,8 @@ export async function exportGatePassPDF(g: GatePassData, o: GatePassOptions) {
       const x = M + k * (w + 4);
       pdf.setDrawColor(203, 213, 225).setLineWidth(0.3).rect(x, y, w, boxH);
       pdf.setFont('helvetica', 'bold').setFontSize(8).setTextColor(...HEAD).text(title, x + 2, y + 4.5);
-      if (k === 0 && sig) { const h = 12, sw = Math.min(w - 4, (sig.w / sig.h) * h); pdf.addImage(sig.src, 'PNG', x + 2, y + 7, sw, h); }
+      const sig = sigs[k];
+      if (sig) { const h = 12, sw = Math.min(w - 4, (sig.w / sig.h) * h); pdf.addImage(sig.src, 'PNG', x + 2, y + 7, sw, h, undefined, 'FAST'); }
       pdf.setDrawColor(148, 163, 184).line(x + 2, y + 21, x + w - 2, y + 21);
       pdf.setFont('helvetica', 'bold').setFontSize(8).setTextColor(15, 23, 42).text(safe(name).slice(0, 34), x + 2, y + 25);
       pdf.setFont('helvetica', 'normal').setFontSize(7.4).setTextColor(71, 85, 105).text(safe(sub).slice(0, 40), x + 2, y + 28.5);
@@ -114,7 +120,7 @@ export async function exportGatePassPDF(g: GatePassData, o: GatePassOptions) {
       .text(`Page ${ci + 1} of ${copies.length}`, pw - M, ph - 6, { align: 'right' });
   });
 
-  const name = `GatePass_${g.gatePassNo || g.srNo}${o.signer.signature ? '_signed' : ''}.pdf`;
+  const name = `GatePass_${g.gatePassNo || g.srNo}${sigs.some(Boolean) ? '_signed' : ''}.pdf`;
   pdf.save(name);
   return name;
 }

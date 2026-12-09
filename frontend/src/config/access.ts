@@ -10,6 +10,7 @@ const ENGINEER_PAGES = [
   '/contractor/entry', '/contractor/report',                      // Outsource: work entry & cost report
   '/rental/entry', '/rental/accessories', '/rental/report',       // Rental equipment: work entry, accessories, cost report
   '/purchase/rfq',                                                // Purchase: RFQ creation
+  '/purchase/service',                                            // Service & Gate Pass: raise and sign requests, send, follow up, receive; approval is Manager / Deputy only
   '/purchase/followup',                                           // E&I Purchase Status — view only
   '/job-tracker',                                                 // Job Tracker: add / update jobs from site work
   '/material-requests',                                           // Material Request: raise; approval is Manager / Deputy only

@@ -23,6 +23,10 @@ const EventSchema = new Schema({ at: { type: Date, default: Date.now }, by: Stri
 const FollowSchema = new Schema({ at: { type: Date, default: Date.now }, by: String, note: String, nextDate: String }, { _id: true });
 const ReceiptSchema = new Schema({ at: Date, by: String, dcNo: String, items: [{ idx: Number, qty: Number, condition: String }], inspection: String, note: String }, { _id: false });
 
+const SignSchema = new Schema({
+  name: { type: String, default: '' }, byLine: { type: String, default: '' }, at: { type: Date }, image: { type: String, default: '' },
+}, { _id: false });
+
 const ServiceOrderSchema = new Schema({
   srNo:        { type: String, required: true, unique: true },      // SRV-2026-0001
   status:      { type: String, enum: SERVICE_STATUS, default: 'draft' },
@@ -41,6 +45,11 @@ const ServiceOrderSchema = new Schema({
   // gate pass
   gatePassNo:  { type: String, default: '' },                       // GP-2026-0001, given on approval
   approvedBy:  { type: String, default: '' }, approvedAt: { type: Date },
+  // who raised it (login) and the e-signatures put on each step — printed on the gate pass, whoever prints it
+  requestedById: { type: String, default: '' },
+  preparedSign: { type: SignSchema, default: undefined },          // requester, when sent for approval
+  approvedSign: { type: SignSchema, default: undefined },          // Manager / Deputy, when approved
+  selfApproved: { type: Boolean, default: false },                 // raised and approved by the same person
   // leaving the gate
   sentAt:      { type: Date }, vehicleNo: { type: String, default: '' }, carrier: { type: String, default: '' }, securityName: { type: String, default: '' },
   // at the vendor

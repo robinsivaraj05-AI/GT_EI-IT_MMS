@@ -1,8 +1,13 @@
 import { Router, Request, Response } from 'express';
 import ServiceOrder, { SERVICE_PURPOSES } from '../models/ServiceOrder';
+import { signatureOf } from './signature';
 
 // /api/service-orders — material sent out for service / repair, with a returnable gate pass.
 // Engineers raise requests, send, follow up and receive; Manager / Deputy approve the gate pass, close and delete.
+// Signing: the requester signs when sending for approval, the approver signs when approving (each with their own
+// e-signature, password checked through the signature token). Both are stored on the record and printed on every
+// copy of the gate pass. A Manager / Deputy may raise and approve their own request (marked self-approved).
+// Any change after sending (edit or return) puts the request back to draft and removes both signatures.
 const router = Router();
 
 const str = (v: unknown, max = 200) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
@@ -10,7 +15,23 @@ const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) && 
 const day = (v: unknown) => { const s = str(v, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : ''; };
 const who = (req: Request) => { const u: any = (req as any).user || {}; return u.name || u.email || 'user'; };
 const isApprover = (req: Request) => ['manager', 'deputy_manager'].includes((req as any).user?.role);
-const out = (d: any) => { const o = d.toObject ? d.toObject() : d; return { ...o, id: String(o._id) }; };
+const uid = (req: Request) => String((req as any).user?.id || '');
+// the list leaves the signature images out (only whether there is one); a single record carries them for printing
+const out = (d: any, list = false) => {
+  const o = d.toObject ? d.toObject() : d;
+  const sg = (x: any) => x && (list ? { name: x.name, byLine: x.byLine, at: x.at, signed: !!x.image } : { ...x, signed: !!x.image });
+  return { ...o, id: String(o._id), preparedSign: sg(o.preparedSign), approvedSign: sg(o.approvedSign) };
+};
+// stamp for a step: name / designation / time, plus the e-signature image when the user chose to sign
+async function stamp(req: Request, wantSign: boolean) {
+  const u: any = (req as any).user || {};
+  if (!wantSign) return { ok: true as const, s: { name: who(req), byLine: '', at: new Date(), image: '' } };
+  const sig = await signatureOf(req);
+  if (!sig) return { ok: false as const, s: null };
+  return { ok: true as const, s: { name: sig.name || u.name || who(req), byLine: sig.byLine, at: new Date(), image: sig.image } };
+}
+const clearSigns = (d: any) => { d.preparedSign = undefined; d.approvedSign = undefined; d.approvedBy = ''; d.approvedAt = undefined; d.selfApproved = false; };
+const SIGN_AGAIN = 'Enter your password again to sign (or save a signature in the e-Signature module first)';
 
 function cleanItems(arr: unknown) {
   if (!Array.isArray(arr)) return [];
@@ -39,7 +60,17 @@ async function nextNo(field: 'srNo' | 'gatePassNo', prefix: string) {
 
 router.get('/', async (_req: Request, res: Response) => {
   const rows: any[] = await ServiceOrder.find({}).lean();
-  res.json(rows.map(out).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))));
+  res.json(rows.map(r => out(r, true)).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))));
+});
+
+// what is waiting for me — for the menu badge
+router.get('/counts', async (req: Request, res: Response) => {
+  const rows: any[] = await ServiceOrder.find({}, { status: 1, requestedById: 1, history: 1 }).lean();
+  const me = uid(req), mine = rows.filter(r => r.requestedById && r.requestedById === me);
+  const approval = isApprover(req) ? rows.filter(r => r.status === 'pending_approval').length : 0;
+  const ready = mine.filter(r => r.status === 'approved').length;
+  const returned = mine.filter(r => r.status === 'draft' && /^Returned/.test(r.history?.[r.history.length - 1]?.action || '')).length;
+  res.json({ approval, ready, returned, total: approval + ready + returned });
 });
 
 router.get('/:id', async (req: Request, res: Response) => {
@@ -53,9 +84,20 @@ router.post('/', async (req: Request, res: Response) => {
   if (!h.vendor) return res.status(400).json({ message: 'Enter the vendor / service company' });
   if (!items.length) return res.status(400).json({ message: 'Add at least one item' });
   const srNo = await nextNo('srNo', `SRV-${new Date().getFullYear()}-`);
-  const submit = req.body?.submit === true;
-  const d: any = new ServiceOrder({ ...h, items, srNo, requestedBy: h.requestedBy || who(req), createdBy: who(req), status: submit ? 'pending_approval' : 'draft',
-    history: [{ at: new Date(), by: who(req), action: 'Created', note: '' }, ...(submit ? [{ at: new Date(), by: who(req), action: 'Sent for gate pass approval', note: '' }] : [])] });
+  const submit = req.body?.submit === true || req.body?.approve === true;
+  const selfApprove = req.body?.approve === true;
+  if (selfApprove && !isApprover(req)) return res.status(403).json({ message: 'Only the Manager / Deputy Manager can approve the gate pass' });
+  const st = submit ? await stamp(req, req.body?.sign === true) : null;
+  if (st && !st.ok) return res.status(400).json({ message: SIGN_AGAIN });
+  const now = new Date();
+  const d: any = new ServiceOrder({ ...h, items, srNo, requestedBy: h.requestedBy || who(req), requestedById: uid(req), createdBy: who(req), status: submit ? 'pending_approval' : 'draft',
+    history: [{ at: now, by: who(req), action: 'Created', note: '' }, ...(submit ? [{ at: now, by: who(req), action: `Sent for gate pass approval${st?.s?.image ? ' (signed)' : ''}`, note: '' }] : [])] });
+  if (st) d.preparedSign = st.s;
+  if (selfApprove) {   // Manager / Deputy raising their own request: prepared and approved in one step, same signature
+    d.status = 'approved'; d.approvedBy = who(req); d.approvedAt = now; d.approvedSign = st!.s; d.selfApproved = true;
+    d.gatePassNo = await nextNo('gatePassNo', `GP-${now.getFullYear()}-`);
+    d.history.push({ at: now, by: who(req), action: `Gate pass ${d.gatePassNo} approved (self-approved${st!.s.image ? ', signed' : ''})`, note: '' });
+  }
   await d.save();
   res.status(201).json(out(d));
 });
@@ -76,9 +118,11 @@ router.put('/:id', async (req: Request, res: Response) => {
   if (!h.vendor) return res.status(400).json({ message: 'Enter the vendor / service company' });
   if (!items.length) return res.status(400).json({ message: 'Add at least one item' });
   Object.assign(d, h); d.items = items;
-  // a change after approval needs a new approval (the printed gate pass would be wrong)
-  if (d.status === 'approved') { d.status = 'pending_approval'; d.history.push({ at: new Date(), by: who(req), action: 'Changed after approval — approval needed again', note: '' }); }
-  else d.history.push({ at: new Date(), by: who(req), action: 'Edited', note: '' });
+  // a change after sending for approval goes back to draft: signatures removed, sign and approve again
+  if (d.status !== 'draft') {
+    const was = d.status; d.status = 'draft'; clearSigns(d);
+    d.history.push({ at: new Date(), by: who(req), action: `Changed ${was === 'approved' ? 'after approval' : 'while waiting for approval'} — back to draft, send for approval again`, note: '' });
+  } else d.history.push({ at: new Date(), by: who(req), action: 'Edited', note: '' });
   await d.save();
   res.json(out(d));
 });
@@ -93,20 +137,26 @@ router.post('/:id/action', async (req: Request, res: Response) => {
   const log = (action: string, n = note) => d.history.push({ at: now, by, action, note: n });
 
   switch (a) {
-    case 'submit':
+    case 'submit': {
       if (!need('draft')) return bad(`Cannot send for approval from "${d.status}"`);
-      d.status = 'pending_approval'; log('Sent for gate pass approval'); break;
-    case 'approve':
+      const st = await stamp(req, b.sign === true); if (!st.ok) return bad(SIGN_AGAIN);
+      d.status = 'pending_approval'; d.preparedSign = st.s; if (!d.requestedById) d.requestedById = uid(req);
+      log(`Sent for gate pass approval${st.s.image ? ' (signed)' : ''}`); break;
+    }
+    case 'approve': {
       if (!isApprover(req)) return bad('Only the Manager / Deputy Manager can approve the gate pass', 403);
       if (!need('pending_approval')) return bad('Nothing to approve');
-      d.status = 'approved'; d.approvedBy = by; d.approvedAt = now;
+      const st = await stamp(req, b.sign === true); if (!st.ok) return bad(SIGN_AGAIN);
+      d.status = 'approved'; d.approvedBy = by; d.approvedAt = now; d.approvedSign = st.s;
+      d.selfApproved = !!d.requestedById && d.requestedById === uid(req);
       if (!d.gatePassNo) d.gatePassNo = await nextNo('gatePassNo', `GP-${now.getFullYear()}-`);
-      log(`Gate pass ${d.gatePassNo} approved`); break;
+      log(`Gate pass ${d.gatePassNo} approved${d.selfApproved ? ' (self-approved' + (st.s.image ? ', signed)' : ')') : st.s.image ? ' (signed)' : ''}`); break;
+    }
     case 'reject':
       if (!isApprover(req)) return bad('Only the Manager / Deputy Manager can return the request', 403);
       if (!need('pending_approval', 'approved')) return bad('Nothing to return');
       if (!note) return bad('Give a reason');
-      d.status = 'draft'; log('Returned to draft', note); break;
+      d.status = 'draft'; clearSigns(d); log('Returned to draft', note); break;
     case 'send': {
       if (!need('approved')) return bad('The gate pass must be approved before the material leaves');
       d.status = d.returnable ? 'sent' : 'closed';
