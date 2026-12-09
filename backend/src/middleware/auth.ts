@@ -68,7 +68,8 @@ export function authorize(...roles: string[]) {
 export function readOnlyForGuests(req: Request, res: Response, next: NextFunction) {
   const user = (req as any).user;
   // exception: any login may submit the self-audit of the tools issued to them (the route checks it is their own)
-  const ownToolAudit = req.method === 'POST' && (req.path === '/tool-self-audits' || req.path === '/ppe/individual');
+  const ownToolAudit = req.method === 'POST' && (req.path === '/tool-self-audits' || req.path === '/ppe/individual'
+    || /^\/notifications\/([0-9a-f]{24}\/(read|ack)|read-all)$/.test(req.path));   // own notifications (the route checks they are theirs)
   if ((req as any).accessGranted) return next();   // allowed by the Super Admin's per-login access
   if (user?.role === 'guest' && !ownToolAudit && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
     return res.status(403).json({ message: 'Guest accounts are read-only.' });
@@ -100,6 +101,7 @@ const ENGINEER_WRITE_PREFIXES = [
   '/spare-parts',          // Spare inventory: add / edit (delete is manager-only in the route)
   '/spare-issues',         // Spare issue slips / consumption, returns
   '/signature',            // e-Signature: own signature image + signing log (any login)
+  '/notifications',        // own notifications: read / acknowledge (sending, reminding is manager-only in the route)
 ];
 export function engineerWriteScope(req: Request, res: Response, next: NextFunction) {
   const user = (req as any).user;

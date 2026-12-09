@@ -82,7 +82,8 @@ export async function logActivity(entry: { userId?: string; role?: string; userN
 export async function recordActivity(req: Request, res: Response, next: NextFunction) {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
   if (req.path.startsWith('/users')) return next();   // login management writes its own, clearer log lines (and never the password)
-  if (req.path.startsWith('/signature')) return next();   // e-Signature writes its own log lines (never the signature image)
+  if (req.path.startsWith('/signature')) return next();
+  if (req.path.startsWith('/notifications')) return next();   // reads are not changes; acknowledgements / messages write their own log lines   // e-Signature writes its own log lines (never the signature image)
   const user = (req as any).user;
   const path = req.path, body = req.body;
   const before = req.method === 'DELETE' ? await findRecord(path) : null;   // keep its name for the log

@@ -4,7 +4,8 @@ import {
   Bell, Search, LogOut, User, Settings, ChevronDown, RefreshCw, Menu,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { mockNotifications } from '../../data/mockData';
+import { useNotifSummary, notifChanged } from '../../utils/notifStore';
+import { apiFetch } from '../../utils/api';
 import { DEPT_ABBR } from '../../config/dept';
 
 const BREADCRUMB_MAP: Record<string, string> = {
@@ -73,9 +74,6 @@ const BREADCRUMB_MAP: Record<string, string> = {
   '/finance/ei-pur-report':`${DEPT_ABBR} Purchase Report`,
 };
 
-const PRIORITY_DOT: Record<string, string> = {
-  critical: '#EF4444', high: '#F59E0B', medium: '#3B82F6', low: '#22C55E',
-};
 
 interface HeaderProps { onMobileMenuToggle?: () => void; isMobile?: boolean; }
 
@@ -90,7 +88,8 @@ export default function Header({ onMobileMenuToggle, isMobile }: HeaderProps) {
   const notifRef   = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
 
-  const unread      = mockNotifications.filter(n => !n.read).length;
+  const notif       = useNotifSummary();
+  const unread      = notif?.total || 0;   // to acknowledge + unread info
   const currentPage = BREADCRUMB_MAP[location.pathname] ?? 'Dashboard';
 
   useEffect(() => {
@@ -204,27 +203,29 @@ export default function Header({ onMobileMenuToggle, isMobile }: HeaderProps) {
           <div style={{ position: 'absolute', right: 0, top: '110%', width: 340, background: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: 14, overflow: 'hidden', boxShadow: '0 10px 40px rgba(0,0,0,0.12)', zIndex: 100 }}>
             <div style={{ padding: '12px 16px', borderBottom: '1px solid #F1F5F9', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#F8FAFC' }}>
               <span style={{ fontSize: 13, fontWeight: 700, color: '#1E293B' }}>Notifications</span>
-              <span className="badge badge-blue">{unread} new</span>
+              <span className="badge badge-blue">{notif?.toAck || 0} to acknowledge</span>
             </div>
-            {mockNotifications.slice(0, 5).map(n => (
-              <div key={n.id} style={{ padding: '10px 16px', borderBottom: '1px solid #F9FAFB', background: n.read ? '#fff' : '#EFF6FF', cursor: 'pointer' }}
+            {!notif?.latest.length && <div style={{ padding: '18px 16px', fontSize: 12, color: '#94A3B8', textAlign: 'center' }}>You are all caught up.</div>}
+            {notif?.latest.map(n => { const isNew = n.status === 'unread'; return (
+              <div key={n.id} data-bell-item onClick={() => { if (isNew) apiFetch(`/api/notifications/${n.id}/read`, { method: 'POST' }).then(notifChanged).catch(() => {}); setShowNotif(false); navigate('/notifications'); }}
+                style={{ padding: '10px 16px', borderBottom: '1px solid #F9FAFB', background: isNew ? '#EFF6FF' : '#fff', cursor: 'pointer' }}
                 onMouseOver={e => (e.currentTarget.style.background = '#F8FAFC')}
-                onMouseOut={e => (e.currentTarget.style.background = n.read ? '#fff' : '#EFF6FF')}>
+                onMouseOut={e => (e.currentTarget.style.background = isNew ? '#EFF6FF' : '#fff')}>
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-                  <div style={{ width: 8, height: 8, borderRadius: '50%', flexShrink: 0, marginTop: 4, background: PRIORITY_DOT[n.priority] || '#3B82F6' }} />
-                  <div>
-                    <div style={{ fontSize: 12, fontWeight: 600, color: '#1E293B' }}>{n.title}</div>
-                    <div style={{ fontSize: 11, color: '#6B7280', marginTop: 2 }}>{n.message}</div>
-                    <div style={{ fontSize: 10, color: '#9CA3AF', marginTop: 4 }}>
-                      {new Date(n.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                  <div style={{ width: 8, height: 8, borderRadius: '50%', flexShrink: 0, marginTop: 4, background: n.priority === 'Urgent' ? '#EF4444' : n.priority === 'High' ? '#F59E0B' : '#3B82F6' }} />
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 12, fontWeight: isNew ? 700 : 600, color: '#1E293B' }}>{n.title}</div>
+                    {n.body && <div style={{ fontSize: 11, color: '#6B7280', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{n.body}</div>}
+                    <div style={{ fontSize: 10, color: n.overdue ? '#DC2626' : '#9CA3AF', marginTop: 4, fontWeight: n.overdue ? 700 : 400 }}>
+                      {new Date(n.sentAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}{n.overdue ? ' · acknowledgement overdue' : isNew ? ' · new' : ' · to acknowledge'}
                     </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              </div>); })}
+            {notif?.team && (notif.team.waiting > 0) && <div style={{ padding: '8px 16px', fontSize: 11.5, color: '#92400E', background: '#FFFBEB', borderTop: '1px solid #FDE68A' }}>Team: {notif.team.waiting} waiting acknowledgement{notif.team.overdue ? ` · ${notif.team.overdue} overdue` : ''}</div>}
             <div style={{ padding: '10px 16px', background: '#F8FAFC' }}>
               <button onClick={() => { navigate('/notifications'); setShowNotif(false); }} className="btn-secondary" style={{ width: '100%', fontSize: 12, justifyContent: 'center' }}>
-                View All Notifications
+                Open notifications
               </button>
             </div>
           </div>

@@ -23,6 +23,7 @@ import purchaseRFQRoutes from './routes/purchaseRFQ';
 import purchaseFollowupRoutes from './routes/purchaseFollowup';
 import purchasePORoutes from './routes/purchasePO';
 import serviceOrderRoutes from './routes/serviceOrders';
+import notificationRoutes from './routes/notifications';
 import machineRoutes from './routes/machines';
 import calibrationRoutes from './routes/calibration';
 import amcRoutes from './routes/amc';
@@ -87,6 +88,7 @@ app.use('/api/assets',assetRoutes);
 app.use('/api/purchase-rfq',purchaseRFQRoutes);
 app.use('/api/purchase-followup',purchaseFollowupRoutes);
 app.use('/api/purchase-po',purchasePORoutes);
+app.use('/api/notifications', notificationRoutes);   // personal notification board + acknowledgement
 app.use('/api/service-orders', serviceOrderRoutes);   // material sent out for service / repair + gate pass
 app.use('/api/machines',machineRoutes);
 app.use('/api/calibration',calibrationRoutes);
