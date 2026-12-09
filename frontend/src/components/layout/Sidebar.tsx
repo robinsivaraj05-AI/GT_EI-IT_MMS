@@ -24,6 +24,7 @@ interface NavItem {
 
 const navItems: NavItem[] = [
   { label: 'Dashboard',    icon: <LayoutDashboard size={16} />, path: '/dashboard' },
+  { label: 'Notifications', icon: <Bell size={16} />,      path: '/notifications' },
   {
     label: 'Task List',    icon: <ListTodo size={16} />,
     children: [
@@ -140,7 +141,6 @@ const navItems: NavItem[] = [
   { label: 'Daily Logbook', icon: <BookOpen size={16} />,  path: '/logbook' },
   { label: 'Reports',       icon: <BarChart3 size={16} />, path: '/reports' },
   { label: 'e-Signature',   icon: <PenTool size={16} />,   path: '/signature' },
-  { label: 'Notifications', icon: <Bell size={16} />,      path: '/notifications' },
   { label: 'Settings',      icon: <Settings size={16} />,  path: '/settings' },
   { label: 'Activity Log',  icon: <History size={16} />,   path: '/activity-log' },   // Manager / Deputy Manager only
 ];
