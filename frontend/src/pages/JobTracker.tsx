@@ -10,6 +10,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
+import { Link } from 'react-router-dom';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface PendingJob {
@@ -17,6 +18,7 @@ interface PendingJob {
   priority: string; assignedTo: string; createdDate: string;
   dueDate: string; status: string; remarks: string;
   completedBy: string; completedDate: string;
+  takenOverFrom?: string; takenOverAt?: string; handoverNo?: string;
 }
 interface FollowupJob {
   id: string; followupId: string; relatedJobId: string; description: string;
@@ -102,6 +104,12 @@ function daysUntil(iso: string) {
   const today0 = parseLocalDate(today)!;
   return Math.ceil((d.getTime() - today0.getTime()) / 86400000);
 }
+// small line under the In-Charge: this job came over at a shift handover
+const TakenOver = ({ j }: { j: PendingJob }) => j.takenOverFrom && j.handoverNo
+  ? <div data-takenover title={`Taken over at shift handover ${j.handoverNo}${j.takenOverAt ? ' · ' + new Date(j.takenOverAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}`}
+      style={{ fontSize: 10, color: '#0F766E', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>↪ from {j.takenOverFrom} · {j.handoverNo}</div>
+  : null;
+
 function isOverdue(dueDate: string, status: string) {
   if (!dueDate || status === 'Completed') return false;
   const d = parseLocalDate(dueDate);
@@ -822,6 +830,9 @@ export default function JobTracker() {
           <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>Pending jobs, follow-ups &amp; reminder center — E &amp; I Dept.</div>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <Link to="/handover" data-handover-link title="Hand over your open jobs to the incoming engineer, or accept a handover" style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5, padding: '7px 12px', borderRadius: 8, border: '1px solid #99F6E4', background: '#F0FDFA', color: '#0F766E', fontWeight: 700, textDecoration: 'none', whiteSpace: 'nowrap' }}>
+            <Repeat size={13} /> Shift handover
+          </Link>
           <button onClick={fetchAll} className="btn-secondary" style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}>
             <RefreshCw size={13} /> Refresh
           </button>
@@ -970,6 +981,7 @@ export default function JobTracker() {
                                   {canPlan
                                     ? <InlineEmpSelect value={j.completedBy} employees={employees} onChange={(v: string) => updateDoingBy(j, v)} />
                                     : (j.completedBy || 'Nil')}
+                                  <TakenOver j={j} />
                                 </td>
                                 <td style={{ textAlign: 'center' }}>
                                   <StatusSelect value={j.status} options={JOB_STATUSES} cfg={sc} onChange={(v: string) => updateStatus(j, v)} />
@@ -1140,6 +1152,7 @@ export default function JobTracker() {
                         </td>
                         <td>
                           <InlineEmpSelect value={j.completedBy} employees={employees} onChange={(v: string) => updateDoingBy(j, v)} />
+                          <TakenOver j={j} />
                         </td>
                         <td style={{ color: '#6b7280', fontSize: 11 }}>{j.remarks || '—'}</td>
                         <td style={{ textAlign: 'center' }}>
@@ -1214,6 +1227,7 @@ export default function JobTracker() {
                         <td style={{ textAlign: 'center' }}><Badge label={j.status} cfg={sc} /></td>
                         <td>
                           <InlineEmpSelect value={j.completedBy} employees={employees} onChange={(v: string) => updateDoingBy(j, v)} />
+                          <TakenOver j={j} />
                         </td>
                         <td style={{ color: '#6b7280', fontSize: 11 }}>{j.remarks || '—'}</td>
                         <td style={{ textAlign: 'center', color: '#22c55e', fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap' }}>{fmtDate(j.completedDate) || '—'}</td>

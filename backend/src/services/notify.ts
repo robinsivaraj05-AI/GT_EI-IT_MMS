@@ -25,7 +25,7 @@ export const actor = (req: any) => ({ fromUserId: String(req?.user?.id || ''), f
 // Assignment of a job / task / follow-up / approval: one open notification per record and person
 // (an edit updates it instead of sending again). Reassigning closes the earlier person's notification.
 export async function notifyAssignment(o: {
-  req: any; refType: string; refId: string; kind: 'job' | 'task' | 'followup' | 'approval'; toName: string; toEmpId?: string; toUserId?: string;
+  req: any; refType: string; refId: string; kind: 'job' | 'task' | 'followup' | 'approval' | 'handover'; toName: string; toEmpId?: string; toUserId?: string;
   title: string; body?: string; link?: string; priority?: string; dueDate?: string; requireAck?: boolean;
 }) {
   try {

@@ -101,6 +101,7 @@ const ENGINEER_WRITE_PREFIXES = [
   '/spare-parts',          // Spare inventory: add / edit (delete is manager-only in the route)
   '/spare-issues',         // Spare issue slips / consumption, returns
   '/signature',            // e-Signature: own signature image + signing log (any login)
+  '/handovers',            // shift handover: any engineer hands over / accepts (the route checks who may do what)
   '/notifications',        // own notifications: read / acknowledge (sending, reminding is manager-only in the route)
 ];
 export function engineerWriteScope(req: Request, res: Response, next: NextFunction) {
