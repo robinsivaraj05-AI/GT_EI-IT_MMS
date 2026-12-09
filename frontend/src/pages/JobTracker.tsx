@@ -474,10 +474,10 @@ export default function JobTracker() {
       if (!cpSearch) return true;
       return `${j.jobId} ${j.asset} ${j.description} ${j.assignedTo} ${j.completedBy}`.toLowerCase().includes(cpSearch.toLowerCase());
     });
-    return list.sort((a, b) => {
-      const ai = AREA_LIST.indexOf(a.asset || ''); const bi = AREA_LIST.indexOf(b.asset || '');
-      return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
-    });
+    // latest completed first (completion date; same day → last saved first); no completion date at the end
+    const at = (j: PendingJob) => toIsoDate(j.completedDate);
+    const saved = (j: PendingJob) => String((j as any).updatedAt || '');
+    return list.sort((a, b) => (at(b) || '').localeCompare(at(a) || '') || saved(b).localeCompare(saved(a)));
   }, [completedJobs, cpSearch]);
 
   // ── Inline status update ──
