@@ -68,6 +68,7 @@ const BREADCRUMB_MAP: Record<string, string> = {
   '/purchase/po':          'PO Follow-up',
   '/purchase/followup':    `${DEPT_ABBR} Purchase Status`,
   '/purchase/costing':     'Purchase Costing',
+  '/purchase/service':     'Service & Gate Pass',
   '/finance/costing':      `${DEPT_ABBR} Costing`,
   '/finance/ei-pur-report':`${DEPT_ABBR} Purchase Report`,
 };

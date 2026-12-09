@@ -11,13 +11,13 @@ const MODULES: Record<string, string> = {
   'equipment': 'Rental Equipment Master', 'equipment-entries': 'Rental Work Entry',
   'accessories': 'Rental Accessories', 'accessory-invoices': 'Accessory Invoice Scan',
   'employees': 'Employees', 'attendance': 'Attendance', 'overtime': 'Overtime', 'org-positions': 'Org Chart',
-  'assets': 'Asset Management', 'machines': 'Master Data', 'calibration': 'Calibration', 'amc': 'AMC', 'budget': 'Budget',
+  'assets': 'Asset Management', 'machines': 'Master Data', 'calibration': 'Calibration', 'amc': 'AMC', 'budget': 'Budget', 'service-orders': 'Service & Gate Pass',
   'spare-parts': 'Spare Parts', 'spare-issues': 'Spare Consumption', 'breakdowns': 'Breakdowns', 'projects': 'Projects', 'quality': 'Quality / ISO',
   'report-email': 'Monthly Report E-mail', 'auth': 'Login & Users', 'signature': 'e-Signature',
 };
 export const moduleOf = (path: string) => { const seg = path.split('/').filter(Boolean)[0] || ''; return MODULES[seg] || seg; };
 
-const LABEL_FIELDS = ['description', 'itemDescription', 'toolName', 'itemName', 'title', 'subject', 'name', 'empName', 'rfqNo', 'poNo', 'prNumber', 'role', 'code', 'personName', 'equipmentName', 'contractNo', 'jobId'];
+const LABEL_FIELDS = ['description', 'itemDescription', 'toolName', 'itemName', 'title', 'subject', 'name', 'empName', 'rfqNo', 'poNo', 'srNo', 'prNumber', 'role', 'code', 'personName', 'equipmentName', 'contractNo', 'jobId'];
 const SKIP_FIELDS = new Set(['_id', 'id', '__v', 'createdAt', 'updatedAt', 'statusHistory', 'password', 'paymentHistory', 'photo', 'file', 'fileData', 'documents']);
 
 function labelOf(...objs: any[]): string {
@@ -48,7 +48,7 @@ function detailsOf(body: any): string {
 // API path → model, to keep the name of a record that is being deleted
 const MODEL_OF: Record<string, string> = {
   'pending-jobs': 'PendingJob', 'followup-jobs': 'FollowupJob', 'reminders': 'Reminder',
-  'purchase-followup': 'PurchaseFollowup', 'purchase-rfq': 'PurchaseRFQ', 'purchase-po': 'PurchasePO',
+  'purchase-followup': 'PurchaseFollowup', 'purchase-rfq': 'PurchaseRFQ', 'purchase-po': 'PurchasePO', 'service-orders': 'ServiceOrder',
   'outsource': 'OutsourceEntry', 'contracts': 'Contract', 'equipment': 'Equipment', 'equipment-entries': 'EquipmentEntry',
   'accessories': 'AccessoryEntry', 'employees': 'Employee', 'org-positions': 'OrgPosition', 'assets': 'Asset',
   'spare-parts': 'SparePart', 'projects': 'Project', 'quality': 'QualityRecord', 'calibration': 'Calibration', 'breakdowns': 'Breakdown',

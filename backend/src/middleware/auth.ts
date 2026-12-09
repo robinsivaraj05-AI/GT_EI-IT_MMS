@@ -84,6 +84,7 @@ const ENGINEER_WRITE_PREFIXES = [
   '/accessories',          // Rental accessories
   '/accessory-invoices',   // accessory invoice scan (used by the Accessories page)
   '/purchase-rfq',         // RFQ creation
+  '/service-orders',       // material sent for service: request, send, follow up, receive (approval stays with Manager / Deputy)
   '/pending-jobs',         // Job Tracker: jobs
   '/followup-jobs',        // Job Tracker: follow-ups
   '/reminders',            // Job Tracker: reminders
