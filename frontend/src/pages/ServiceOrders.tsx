@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Truck, Plus, Download, Search, Send, CheckCircle2, XCircle, Printer, PackageCheck, MessageSquare, FileText, Ban, Trash2, Pencil, Lock, PenLine, AlertTriangle, Clock, X, Wrench } from 'lucide-react';
+import { Truck, Plus, Download, Search, Send, CheckCircle2, XCircle, Printer, PackageCheck, MessageSquare, FileText, Ban, Trash2, Pencil, Lock, PenLine, AlertTriangle, Clock, X, Wrench, Copy, ShieldCheck } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
@@ -10,13 +10,18 @@ import { exportGatePassPDF } from '../utils/gatePassPDF';
 // Service & Gate Pass — material sent out for service / repair.
 // Request → gate pass approval (Manager / Deputy) → print gate pass → sent out at the gate → at vendor (quotation, repair approved, follow-ups)
 // → received back (inspected, partly or fully) → closed with the final cost. Not repairable / cancelled end it early.
+// Signatures: the requester signs "Prepared by" when sending for approval, the Manager / Deputy signs "Approved by" when
+// approving — each with their own e-signature and password. Both are saved on the record and printed on every copy,
+// whoever prints it. A Manager / Deputy can raise and approve their own request in one step (self-approved).
 
 type Status = 'draft' | 'pending_approval' | 'approved' | 'sent' | 'at_vendor' | 'partially_received' | 'received' | 'closed' | 'not_repairable' | 'cancelled';
 interface Item { description: string; make: string; serialNo: string; assetTag: string; qty: number; unit: string; fault: string; estValue: number; receivedQty?: number; returnCondition?: string }
+interface SignStamp { name: string; byLine: string; at: string; signed: boolean; image?: string }
 interface Rec {
   id: string; srNo: string; status: Status; purpose: string; priority: 'Normal' | 'Urgent'; returnable: boolean;
   vendor: string; vendorContact: string; vendorPhone: string; vendorAddress: string; section: string; requestedBy: string; reason: string;
   items: Item[]; expectedReturn: string; gatePassNo: string; approvedBy: string; approvedAt?: string;
+  requestedById?: string; preparedSign?: SignStamp; approvedSign?: SignStamp; selfApproved?: boolean;
   sentAt?: string; vehicleNo: string; carrier: string; securityName: string;
   quoteAmount: number; quoteRef: string; poNumber: string; receipts: { at: string; by: string; dcNo: string; items: { idx: number; qty: number; condition: string }[]; inspection: string; note: string }[];
   receivedAt?: string; finalCost: number; warrantyMonths: number; closedAt?: string;
@@ -56,6 +61,42 @@ const daysOut = (r: Rec) => (r.sentAt ? Math.floor((Date.now() - new Date(r.sent
 const overdueDays = (r: Rec) => (OUT.includes(r.status) && r.returnable && r.expectedReturn && r.expectedReturn < today() ? Math.floor((Date.now() - new Date(r.expectedReturn).getTime()) / 86400000) : 0);
 const followDue = (r: Rec) => !!r.nextFollowUp && r.nextFollowUp <= today() && !['closed', 'cancelled', 'received'].includes(r.status);
 const emptyItem = (): Item => ({ description: '', make: '', serialNo: '', assetTag: '', qty: 1, unit: 'No', fault: '', estValue: 0 });
+const changed = () => window.dispatchEvent(new Event('svc-changed'));   // refreshes the menu badge
+
+// ── signing a step (send for approval / approve) with the user's own e-signature ──
+type Sign = { sign: boolean; pw: string };
+async function signHeader(s: Sign): Promise<Record<string, string>> {
+  if (!s.sign) return {};
+  if (!s.pw) throw new Error('Enter your login password to sign');
+  const u: any = await apiFetch('/api/signature/unlock', { method: 'POST', body: JSON.stringify({ password: s.pw }) });
+  if (!u.signature) throw new Error('No signature saved — add it in the e-Signature module first, or choose "without signature"');
+  return { 'x-signature-token': u.token };
+}
+function SignChoice({ s, setS, box, onEnter }: { s: Sign; setS: (p: Partial<Sign>) => void; box: string; onEnter?: () => void }) {
+  const [has, setHas] = useState<boolean | null>(null);
+  useEffect(() => { apiFetch('/api/signature').then((x: any) => { setHas(!!x.hasSignature); setS({ sign: !!x.hasSignature }); }).catch(() => { setHas(false); setS({ sign: false }); }); }, []);
+  return (
+    <div data-sign style={{ display: 'flex', flexDirection: 'column', gap: 6, border: '1px dashed #C7D2FE', borderRadius: 8, padding: '8px 10px', background: '#fff' }}>
+      <div style={{ fontSize: 12, fontWeight: 700, color: '#334155' }}>Sign the “{box}” box on the gate pass</div>
+      <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 12.5 }}>
+        <label style={{ display: 'flex', gap: 5, alignItems: 'center', opacity: has ? 1 : 0.5 }}><input type="radio" name={`sg-${box}`} checked={s.sign} disabled={!has} onChange={() => setS({ sign: true })}/><PenLine size={13}/> With my e-signature{has === false ? ' (none saved — add it in e-Signature)' : ''}</label>
+        <label style={{ display: 'flex', gap: 5, alignItems: 'center' }}><input type="radio" name={`sg-${box}`} checked={!s.sign} onChange={() => setS({ sign: false })}/> Without signature (sign on paper)</label>
+      </div>
+      {s.sign && <label style={lbl}><span style={{ display: 'flex', alignItems: 'center', gap: 5 }}><Lock size={12}/> Login password (to sign)</span><input type="password" value={s.pw} autoComplete="current-password" onChange={e => setS({ pw: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') onEnter?.(); }} style={{ ...inp, maxWidth: 320 }}/></label>}
+    </div>
+  );
+}
+const signLine = (x?: SignStamp, extra = '') => !x ? '—' : <>{x.name}{x.signed ? <span title="Signed with e-signature" style={{ color: '#15803D', fontWeight: 700 }}> · ✓ signed</span> : <span style={{ color: '#94A3B8' }}> · not signed (sign on paper)</span>}{extra}<div style={{ fontSize: 11.5, color: '#64748B' }}>{[x.byLine, dt(x.at, true)].filter(Boolean).join(' · ')}</div></>;
+const approvalMessage = (r: Rec) => [
+  `Gate pass approval request — ${r.srNo}${r.priority === 'Urgent' ? ' (URGENT)' : ''}`,
+  `Vendor: ${r.vendor}`,
+  `Purpose: ${r.purpose} · ${r.returnable ? `returnable, expected back ${r.expectedReturn ? dt(r.expectedReturn) : '—'}` : 'non-returnable'}`,
+  `Items: ${r.items.map(i => `${i.qty} ${i.unit} ${i.description}${i.serialNo ? ` (S/N ${i.serialNo})` : ''}`).join('; ')}`,
+  r.reason ? `Reason: ${r.reason}` : '',
+  `Requested by: ${r.preparedSign?.name || r.requestedBy}`,
+  `Please approve in MMS → Purchase → Service & Gate Pass:`,
+  `${window.location.origin}/purchase/service?open=${encodeURIComponent(r.srNo)}`,
+].filter(Boolean).join('\n');
 
 function Badge({ s }: { s: Status }) { const x = STATUS[s]; return <span style={{ padding: '2px 8px', borderRadius: 20, background: x.bg, border: `1px solid ${x.bd}`, color: x.c, fontSize: 11, fontWeight: 800, whiteSpace: 'nowrap' }}>{x.label}</span>; }
 function Kpi({ label, value, sub, color, active, onClick }: { label: string; value: string | number; sub?: string; color: string; active?: boolean; onClick?: () => void }) {
@@ -79,9 +120,17 @@ export default function ServiceOrders() {
   const [form, setForm] = useState<Rec | 'new' | null>(null), [openId, setOpenId] = useState('');
   const [pos, setPos] = useState<{ poNo: string; vendor: string }[]>([]);
 
-  const load = async () => { try { const r = await apiFetch('/api/service-orders'); setRows(Array.isArray(r) ? r : []); } catch (e: any) { toast.error(e.message || 'Could not load'); } setLoading(false); };
+  const load = async () => {
+    try {
+      const r = await apiFetch('/api/service-orders'); const list: Rec[] = Array.isArray(r) ? r : []; setRows(list);
+      // link from the approval message: /purchase/service?open=SRV-2026-0001
+      const want = new URLSearchParams(window.location.search).get('open'); const hit = want && list.find(x => x.srNo === want);
+      if (hit) { setOpenId(hit.id); setFilter('all'); window.history.replaceState(null, '', window.location.pathname); }
+    } catch (e: any) { toast.error(e.message || 'Could not load'); }
+    setLoading(false);
+  };
   useEffect(() => { load(); apiFetch('/api/purchase-po').then((r: any) => setPos(Array.isArray(r) ? r.filter((p: any) => p.poNo && p.status !== 'cancelled').map((p: any) => ({ poNo: p.poNo, vendor: p.vendor || '' })) : [])).catch(() => {}); }, []);
-  const put = (r: Rec) => setRows(x => x.some(y => y.id === r.id) ? x.map(y => y.id === r.id ? r : y) : [r, ...x]);
+  const put = (r: Rec) => { setRows(x => x.some(y => y.id === r.id) ? x.map(y => y.id === r.id ? r : y) : [r, ...x]); changed(); };
   const vendors = useMemo(() => [...new Set([...rows.map(r => r.vendor), ...pos.map(p => p.vendor)].filter(Boolean))].sort(), [rows, pos]);
 
   const year = String(new Date().getFullYear());
@@ -163,29 +212,41 @@ export default function ServiceOrders() {
         <div style={{ fontSize: 11.5, color: '#64748B', marginTop: 8 }}>Steps: <b>request</b> → <b>gate pass approval</b> (Manager / Deputy) → <b>print gate pass</b> → <b>sent out</b> at the gate → <b>at vendor</b> (quotation, repair approval, follow-ups) → <b>received back</b> and inspected → <b>closed</b> with the final cost.</div>
       </div>
 
-      {form && <RequestForm rec={form === 'new' ? null : form} vendors={vendors} userName={user?.name || ''} onClose={() => setForm(null)} onSaved={r => { put(r); setForm(null); setOpenId(r.id); }}/>}
-      {opened && !form && <Detail r={opened} canWrite={canWrite} approver={approver} pos={pos} userName={user?.name || ''} onClose={() => setOpenId('')} onChange={put} onEdit={() => setForm(opened)} onDeleted={() => { setRows(x => x.filter(y => y.id !== opened.id)); setOpenId(''); }}/>}
+      {form && <RequestForm rec={form === 'new' ? null : form} vendors={vendors} userName={user?.name || ''} approver={approver} onClose={() => setForm(null)} onSaved={r => { put(r); setForm(null); setOpenId(r.id); }}/>}
+      {opened && !form && <Detail r={opened} canWrite={canWrite} approver={approver} pos={pos} userName={user?.name || ''} onClose={() => setOpenId('')} onChange={put} onEdit={() => setForm(opened)} onDeleted={() => { setRows(x => x.filter(y => y.id !== opened.id)); setOpenId(''); changed(); }}/>}
     </div>
   );
 }
 
 // ────────────────────────── new / edit request ──────────────────────────
-function RequestForm({ rec, vendors, userName, onClose, onSaved }: { rec: Rec | null; vendors: string[]; userName: string; onClose: () => void; onSaved: (r: Rec) => void }) {
+function RequestForm({ rec, vendors, userName, approver, onClose, onSaved }: { rec: Rec | null; vendors: string[]; userName: string; approver: boolean; onClose: () => void; onSaved: (r: Rec) => void }) {
   const [f, setF] = useState(() => rec ? { ...rec, items: rec.items.map(i => ({ ...i })) } : { purpose: 'Repair', priority: 'Normal', returnable: true, vendor: '', vendorContact: '', vendorPhone: '', vendorAddress: '', section: '', requestedBy: userName, reason: '', expectedReturn: addDays(14), items: [emptyItem()] } as any);
   const [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const [sg, setSg] = useState<Sign>({ sign: false, pw: '' }); const setSign = (p: Partial<Sign>) => setSg(x => ({ ...x, ...p }));
   const sent = rec && !['draft', 'pending_approval', 'approved'].includes(rec.status);
+  const canSubmit = !sent;   // a saved change before dispatch always goes (back) to draft, so it can be sent again
   const set = (p: any) => setF((x: any) => ({ ...x, ...p }));
   const setItem = (k: number, p: Partial<Item>) => setF((x: any) => ({ ...x, items: x.items.map((i: Item, j: number) => j === k ? { ...i, ...p } : i) }));
-  const save = async (submit: boolean) => {
+  // mode: draft = save only · submit = send for approval (signs Prepared by) · approve = Manager / Deputy: send and approve own request
+  const save = async (mode: 'draft' | 'submit' | 'approve') => {
     setErr('');
     if (!f.vendor.trim()) return setErr('Enter the vendor / service company');
     if (!sent && !f.items.some((i: Item) => i.description.trim())) return setErr('Add at least one item with a description');
     setBusy(true);
     try {
+      const headers = mode === 'draft' ? {} : await signHeader(sg);
+      const sign = mode !== 'draft' && sg.sign;
       const body = { ...f, items: f.items.filter((i: Item) => i.description.trim()) };
-      let r: Rec = rec ? await apiFetch(`/api/service-orders/${rec.id}`, { method: 'PUT', body: JSON.stringify(body) }) : await apiFetch('/api/service-orders', { method: 'POST', body: JSON.stringify({ ...body, submit }) });
-      if (rec && submit && r.status === 'draft') r = await apiFetch(`/api/service-orders/${rec.id}/action`, { method: 'POST', body: JSON.stringify({ action: 'submit' }) });
-      toast.success(rec ? 'Saved' : `${r.srNo} created${submit ? ' and sent for approval' : ''}`); onSaved(r);
+      const post = (url: string, b: any) => apiFetch(url, { method: 'POST', headers, body: JSON.stringify(b) });
+      let r: Rec;
+      if (!rec) r = await post('/api/service-orders', { ...body, submit: mode !== 'draft', approve: mode === 'approve', sign });
+      else {
+        r = await apiFetch(`/api/service-orders/${rec.id}`, { method: 'PUT', body: JSON.stringify(body) });
+        if (mode !== 'draft' && r.status === 'draft') r = await post(`/api/service-orders/${rec.id}/action`, { action: 'submit', sign });
+        if (mode === 'approve' && r.status === 'pending_approval') r = await post(`/api/service-orders/${rec.id}/action`, { action: 'approve', sign });
+      }
+      toast.success(mode === 'approve' ? `Gate pass ${r.gatePassNo} approved — ready to print` : mode === 'submit' ? `${r.srNo} sent for approval` : rec ? 'Saved' : `${r.srNo} saved as draft`);
+      onSaved(r);
     } catch (e: any) { setErr(e.message || 'Could not save'); }
     setBusy(false);
   };
@@ -195,7 +256,7 @@ function RequestForm({ rec, vendors, userName, onClose, onSaved }: { rec: Rec | 
     <div className="modal-overlay" onClick={onClose}>
       <div className="glass-card" onClick={e => e.stopPropagation()} style={{ background: '#fff', padding: 20, width: '100%', maxWidth: 980, maxHeight: '92vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center' }}><div style={{ fontSize: 16, fontWeight: 800, color: '#1E293B', marginRight: 'auto' }}>{rec ? `Edit ${rec.srNo}` : 'New service request'}</div><button onClick={onClose} style={{ border: 'none', background: 'none', cursor: 'pointer' }}><X size={18}/></button></div>
-        {rec?.status === 'approved' && <div style={{ fontSize: 12, color: '#92400E', background: '#FFFBEB', border: '1px solid #FCD34D', borderRadius: 8, padding: '6px 10px' }}>The gate pass is already approved. Saving a change sends it for approval again.</div>}
+        {rec && ['pending_approval', 'approved'].includes(rec.status) && <div style={{ fontSize: 12, color: '#92400E', background: '#FFFBEB', border: '1px solid #FCD34D', borderRadius: 8, padding: '6px 10px' }}>{rec.status === 'approved' ? 'The gate pass is already approved.' : 'This request is waiting for approval.'} Saving a change takes it back to draft and removes the signatures — it must be signed and approved again.</div>}
         {sent && <div style={{ fontSize: 12, color: '#475569', background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 8, padding: '6px 10px' }}>The material has left — only the vendor contact and expected return date can be changed.</div>}
         <div style={row}>
           <label style={fld('2 1 260px')}>Vendor / service company *<input list="svc-vendors" value={f.vendor} disabled={!!sent} onChange={e => set({ vendor: e.target.value })} style={inp} placeholder="e.g. ABC Electrical Rewinding LLC"/></label>
@@ -234,11 +295,17 @@ function RequestForm({ rec, vendors, userName, onClose, onSaved }: { rec: Rec | 
           </div>
           <button onClick={() => setF((x: any) => ({ ...x, items: [...x.items, emptyItem()] }))} style={{ ...btn('#fff', '#C7D2FE', '#4338CA'), marginTop: 8 }}><Plus size={13}/> Add item</button>
         </div>}
+        {canSubmit && <SignChoice s={sg} setS={setSign} box="Prepared by" onEnter={() => save('submit')}/>}
+        {canSubmit && <div style={{ fontSize: 11.5, color: '#64748B' }}>
+          {approver ? 'As Manager / Deputy you can approve your own request straight away — the gate pass is then ready to print, with your signature in both “Prepared by” and “Approved by”.'
+            : 'After you send it, a Manager / Deputy Manager approves it (with their signature). Use “Copy message for approver” on the request to send them the details on WhatsApp / e-mail.'}
+        </div>}
         {err && <div role="alert" style={{ fontSize: 12.5, color: '#B91C1C', background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: 8, padding: '6px 10px' }}>{err}</div>}
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
           <button onClick={onClose} style={btn('#fff', '#CBD5E1', '#334155')}>Cancel</button>
-          <button onClick={() => save(false)} disabled={busy} style={btn('#fff', '#1D4ED8', '#1D4ED8')}>{rec ? 'Save' : 'Save as draft'}</button>
-          {(!rec || rec.status === 'draft') && <button onClick={() => save(true)} disabled={busy} style={btn('#1D4ED8', '#1D4ED8', '#fff')}><Send size={13}/> Save &amp; send for gate pass approval</button>}
+          <button onClick={() => save('draft')} disabled={busy} style={btn('#fff', '#1D4ED8', '#1D4ED8')}>{rec && sent ? 'Save' : 'Save as draft'}</button>
+          {canSubmit && <button onClick={() => save('submit')} disabled={busy} style={btn(approver ? '#fff' : '#1D4ED8', '#1D4ED8', approver ? '#1D4ED8' : '#fff')}><Send size={13}/> {busy ? 'Saving…' : 'Save & send for approval'}</button>}
+          {canSubmit && approver && <button onClick={() => save('approve')} disabled={busy} style={btn('#15803D', '#15803D', '#fff')}><ShieldCheck size={13}/> {busy ? 'Saving…' : 'Save & approve gate pass (self)'}</button>}
         </div>
       </div>
     </div>
@@ -246,16 +313,28 @@ function RequestForm({ rec, vendors, userName, onClose, onSaved }: { rec: Rec | 
 }
 
 // ────────────────────────── one record: steps, actions, follow-ups, history ──────────────────────────
-type Act = '' | 'approve' | 'reject' | 'send' | 'quotation' | 'repair_approved' | 'followup' | 'receive' | 'not_repairable' | 'close' | 'cancel' | 'print';
+type Act = '' | 'submit' | 'approve' | 'reject' | 'send' | 'quotation' | 'repair_approved' | 'followup' | 'receive' | 'not_repairable' | 'close' | 'cancel' | 'print';
 function Detail({ r, canWrite, approver, pos, userName, onClose, onChange, onEdit, onDeleted }: { r: Rec; canWrite: boolean; approver: boolean; pos: { poNo: string; vendor: string }[]; userName: string; onClose: () => void; onChange: (r: Rec) => void; onEdit: () => void; onDeleted: () => void }) {
+  const { user } = useAuth();
   const [act, setAct] = useState<Act>(''), [v, setV] = useState<any>({}), [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const [sg, setSg] = useState<Sign>({ sign: false, pw: '' }); const setSign = (p: Partial<Sign>) => setSg(x => ({ ...x, ...p }));
   const open = (a: Act, init: any = {}) => { setAct(a); setV(init); setErr(''); };
-  const run = async (action: string, body: any = {}) => {
+  const mine = !!r.requestedById && r.requestedById === user?.id;
+  const run = async (action: string, body: any = {}, then?: string) => {
     setBusy(true); setErr('');
-    try { const n: Rec = await apiFetch(`/api/service-orders/${r.id}/action`, { method: 'POST', body: JSON.stringify({ action, ...body }) }); onChange(n); setAct(''); toast.success({ submit: 'Sent for gate pass approval', approve: `Gate pass ${n.gatePassNo} approved`, reject: 'Returned to draft', send: 'Marked as sent out', quotation: 'Quotation recorded', repair_approved: 'Repair approval recorded', followup: 'Follow-up saved', receive: n.status === 'received' ? 'All items received' : 'Receipt saved', not_repairable: 'Marked not repairable', close: 'Closed', cancel: 'Cancelled' }[action] || 'Saved'); }
-    catch (e: any) { setErr(e.message || 'Could not save'); }
+    try {
+      const signing = action === 'submit' || action === 'approve';
+      const headers = signing ? await signHeader(sg) : {};
+      const call = (a: string) => apiFetch(`/api/service-orders/${r.id}/action`, { method: 'POST', headers, body: JSON.stringify({ action: a, ...body, ...(signing ? { sign: sg.sign } : {}) }) });
+      let n: Rec = await call(action);
+      if (then) { n = await call(then); action = then; }
+      onChange(n); setAct(''); setSg(x => ({ ...x, pw: '' }));
+      toast.success({ submit: 'Sent for gate pass approval', approve: `Gate pass ${n.gatePassNo} approved`, reject: 'Returned to draft', send: 'Marked as sent out', quotation: 'Quotation recorded', repair_approved: 'Repair approval recorded', followup: 'Follow-up saved', receive: n.status === 'received' ? 'All items received' : 'Receipt saved', not_repairable: 'Marked not repairable', close: 'Closed', cancel: 'Cancelled' }[action] || 'Saved');
+    } catch (e: any) { setErr(e.message || 'Could not save'); }
     setBusy(false);
   };
+  const editBack = () => { if (['pending_approval', 'approved'].includes(r.status) && !window.confirm('Changing this request takes it back to draft and removes the signatures. It must be signed and approved again. Continue?')) return; onEdit(); };
+  const copyMsg = async () => { const t = approvalMessage(r); try { await navigator.clipboard.writeText(t); toast.success('Message copied — paste it in WhatsApp / e-mail to the Manager or Deputy'); } catch { window.prompt('Copy this message', t); } };
   const del = async () => { if (!window.confirm(`Delete ${r.srNo}?`)) return; try { await apiFetch(`/api/service-orders/${r.id}`, { method: 'DELETE' }); toast.success('Deleted'); onDeleted(); } catch (e: any) { toast.error(e.message); } };
   const stepIdx = STEPS.findIndex(s => s[1].includes(r.status));
   const od = overdueDays(r), isOut = OUT.includes(r.status);
@@ -263,7 +342,9 @@ function Detail({ r, canWrite, approver, pos, userName, onClose, onChange, onEdi
   const info: Array<[string, React.ReactNode]> = [
     ['Vendor', <>{r.vendor}{(r.vendorContact || r.vendorPhone) && <div style={{ fontSize: 11.5, color: '#64748B' }}>{[r.vendorContact, r.vendorPhone].filter(Boolean).join(' · ')}</div>}</>],
     ['Purpose', `${r.purpose}${r.priority === 'Urgent' ? ' · URGENT' : ''}`], ['Gate pass', r.gatePassNo ? `${r.gatePassNo} · ${r.returnable ? 'returnable' : 'non-returnable'}` : '— (after approval)'],
-    ['Requested by', `${r.requestedBy || '—'}${r.section ? ' · ' + r.section : ''}`], ['Approved by', r.approvedBy ? `${r.approvedBy} · ${dt(r.approvedAt)}` : '—'],
+    ['Requested by', `${r.requestedBy || '—'}${r.section ? ' · ' + r.section : ''}`],
+    ['Prepared by (gate pass)', r.preparedSign ? signLine(r.preparedSign) : r.status === 'draft' ? 'signed when sent for approval' : '—'],
+    ['Approved by', r.approvedSign ? signLine(r.approvedSign, r.selfApproved ? ' · self-approved' : '') : r.approvedBy ? `${r.approvedBy} · ${dt(r.approvedAt)}` : r.status === 'pending_approval' ? <span style={{ color: '#B45309', fontWeight: 700 }}>waiting for Manager / Deputy</span> : '—'],
     ['Sent out', r.sentAt ? `${dt(r.sentAt, true)}${r.vehicleNo ? ' · ' + r.vehicleNo : ''}${r.carrier ? ' · ' + r.carrier : ''}` : '—'],
     ['Expected back', r.returnable ? <span style={{ color: od ? '#DC2626' : undefined, fontWeight: od ? 700 : 400 }}>{r.expectedReturn ? dt(r.expectedReturn) : '—'}{od ? ` · ${od} days overdue` : isOut ? ` · ${daysOut(r)} days out` : ''}</span> : 'n/a'],
     ['Quotation / PO', [r.quoteAmount ? `AED ${fmt(r.quoteAmount)}` : '', r.quoteRef, r.poNumber && `PO ${r.poNumber}`].filter(Boolean).join(' · ') || '—'],
@@ -294,13 +375,20 @@ function Detail({ r, canWrite, approver, pos, userName, onClose, onChange, onEdi
           </table>
         </div>
 
+        {r.status === 'pending_approval' && !approver && <div style={{ fontSize: 12.5, color: '#92400E', background: '#FFFBEB', border: '1px solid #FCD34D', borderRadius: 8, padding: '7px 10px' }}>
+          Waiting for the Manager / Deputy Manager to approve. They see it under “Awaiting approval” (and as a number on the menu). To remind them, use <b>Copy message for approver</b> and send it on WhatsApp / e-mail. After approval the gate pass can be printed and the material sent out.
+        </div>}
+        {r.status === 'approved' && <div style={{ fontSize: 12.5, color: '#1E3A8A', background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: 8, padding: '7px 10px' }}>
+          Gate pass {r.gatePassNo} approved — print it (Office, Security and Vendor copies), give it to security at the gate, then <b>Mark as sent out</b>.
+        </div>}
         {/* actions */}
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', paddingTop: 4, borderTop: '1px solid #F1F5F9' }}>
-          {(r.gatePassNo || r.status === 'pending_approval') && <button onClick={() => open('print', { copies: ['Office copy', 'Security copy', 'Vendor copy'], withSig: false, name: userName, byLine: '' })} style={btn('#fff', '#C7D2FE', '#4338CA')}><Printer size={13}/> {r.gatePassNo ? 'Print gate pass' : 'Preview gate pass'}</button>}
-          {canWrite && r.status === 'draft' && <><button onClick={onEdit} style={small}><Pencil size={12}/> Edit</button><button onClick={() => run('submit')} disabled={busy} style={btn('#1D4ED8', '#1D4ED8', '#fff')}><Send size={13}/> Send for gate pass approval</button></>}
-          {approver && r.status === 'pending_approval' && <><button onClick={() => run('approve')} disabled={busy} style={btn('#15803D', '#15803D', '#fff')}><CheckCircle2 size={13}/> Approve gate pass</button><button onClick={() => open('reject')} style={small}><XCircle size={12}/> Return to draft</button></>}
-          {canWrite && r.status === 'pending_approval' && <button onClick={onEdit} style={small}><Pencil size={12}/> Edit</button>}
-          {canWrite && r.status === 'approved' && <><button onClick={() => open('send', { sentAt: new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) })} style={btn('#6D28D9', '#6D28D9', '#fff')}><Truck size={13}/> Mark as sent out (gate)</button><button onClick={onEdit} style={small}><Pencil size={12}/> Edit</button></>}
+          {(r.gatePassNo || r.status === 'pending_approval') && <button onClick={() => open('print', { copies: ['Office copy', 'Security copy', 'Vendor copy'] })} style={btn('#fff', '#C7D2FE', '#4338CA')}><Printer size={13}/> {r.gatePassNo && r.status !== 'pending_approval' ? 'Print gate pass' : 'Preview gate pass'}</button>}
+          {canWrite && r.status === 'draft' && <><button onClick={onEdit} style={small}><Pencil size={12}/> Edit</button><button onClick={() => open('submit')} disabled={busy} style={btn('#1D4ED8', '#1D4ED8', '#fff')}><Send size={13}/> Send for gate pass approval</button></>}
+          {approver && r.status === 'pending_approval' && <><button onClick={() => open('approve')} disabled={busy} style={btn('#15803D', '#15803D', '#fff')}><CheckCircle2 size={13}/> Approve gate pass</button><button onClick={() => open('reject')} style={small}><XCircle size={12}/> Return to draft</button></>}
+          {r.status === 'pending_approval' && <button onClick={copyMsg} style={small}><Copy size={12}/> Copy message for approver</button>}
+          {canWrite && r.status === 'pending_approval' && <button onClick={editBack} style={small}><Pencil size={12}/> Edit</button>}
+          {canWrite && r.status === 'approved' && <><button onClick={() => open('send', { sentAt: new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) })} style={btn('#6D28D9', '#6D28D9', '#fff')}><Truck size={13}/> Mark as sent out (gate)</button><button onClick={editBack} style={small}><Pencil size={12}/> Edit</button></>}
           {canWrite && isOut && <>
             {r.returnable && <button onClick={() => open('receive', { items: r.items.map((i, k) => ({ idx: k, qty: Math.max(0, i.qty - (i.receivedQty || 0)), condition: 'Repaired OK' })), inspection: 'OK', receivedAt: today() })} style={btn('#15803D', '#15803D', '#fff')}><PackageCheck size={13}/> Receive back</button>}
             <button onClick={() => open('followup', { nextDate: addDays(3), expectedReturn: r.expectedReturn })} style={btn('#fff', '#FDBA74', '#C2410C')}><MessageSquare size={13}/> Follow-up</button>
@@ -315,7 +403,13 @@ function Detail({ r, canWrite, approver, pos, userName, onClose, onChange, onEdi
         </div>
 
         {act && act !== 'print' && <div data-act={act} style={{ border: '1px solid #C7D2FE', background: '#F8FAFF', borderRadius: 10, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div style={{ fontSize: 13, fontWeight: 800, color: '#1E3A8A' }}>{{ approve: '', reject: 'Return to draft', send: 'Material leaving the gate', quotation: 'Quotation from the vendor', repair_approved: 'Repair approved', followup: 'Follow-up with the vendor', receive: 'Receive back from the vendor', not_repairable: 'Vendor reports: not repairable', close: 'Close the job', cancel: 'Cancel this request' }[act]}</div>
+          <div style={{ fontSize: 13, fontWeight: 800, color: '#1E3A8A' }}>{{ submit: 'Send for gate pass approval', approve: `Approve gate pass${mine ? ' — your own request (self-approval)' : ''}`, reject: 'Return to draft', send: 'Material leaving the gate', quotation: 'Quotation from the vendor', repair_approved: 'Repair approved', followup: 'Follow-up with the vendor', receive: 'Receive back from the vendor', not_repairable: 'Vendor reports: not repairable', close: 'Close the job', cancel: 'Cancel this request' }[act]}</div>
+          {act === 'submit' && <div style={{ fontSize: 12, color: '#475569' }}>You sign as <b>Prepared by</b>. {approver ? 'As Manager / Deputy you can also approve it at once.' : 'A Manager / Deputy Manager then approves it with their signature.'}</div>}
+          {act === 'approve' && <div style={{ fontSize: 12, color: '#475569' }}>
+            {r.preparedSign ? <>Prepared by <b>{r.preparedSign.name}</b>{r.preparedSign.signed ? ' (signed)' : ' (not signed — signs on paper)'}. </> : null}
+            You sign as <b>Approved by</b>; the gate pass number is given now.{mine ? ' You raised this request yourself — it will be marked self-approved.' : ''}
+          </div>}
+          {(act === 'submit' || act === 'approve') && <SignChoice s={sg} setS={setSign} box={act === 'submit' ? 'Prepared by' : 'Approved by'} onEnter={() => run(act)}/>}
           {act === 'send' && <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>{field('sentAt', 'Date & time out', 'datetime-local')}{field('vehicleNo', 'Vehicle no.', 'text', { placeholder: 'e.g. RAK 12345' })}{field('carrier', 'Carried by (driver / courier)')}{field('securityName', 'Security guard')}</div>}
           {act === 'quotation' && <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>{field('amount', 'Quoted amount (AED)', 'number', { min: 0 })}{field('quoteRef', 'Quotation ref.')}</div>}
           {act === 'repair_approved' && <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>{field('poNumber', 'PO number', 'text', { list: 'svc-pos' })}<datalist id="svc-pos">{pos.map(p => <option key={p.poNo} value={p.poNo}>{p.vendor}</option>)}</datalist>{field('amount', 'Approved amount (AED)', 'number', { min: 0 })}</div>}
@@ -332,11 +426,12 @@ function Detail({ r, canWrite, approver, pos, userName, onClose, onChange, onEdi
               <label style={{ ...lbl, flex: '1 1 170px' }}>Inspection / test<select value={v.inspection} onChange={e => setV((x: any) => ({ ...x, inspection: e.target.value }))} style={inp}><option>OK</option><option>OK after trial run</option><option>Not OK — send back</option></select></label></div>
           </>}
           {act === 'close' && <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>{field('finalCost', 'Final cost (AED)', 'number', { min: 0 })}{r.status !== 'not_repairable' && field('warrantyMonths', 'Warranty after repair (months)', 'number', { min: 0, max: 60 })}</div>}
-          {act !== 'approve' && <label style={lbl}>{act === 'followup' ? 'What the vendor said *' : ['reject', 'not_repairable', 'cancel'].includes(act) ? 'Reason *' : 'Note'}<textarea rows={2} value={v.note ?? ''} onChange={e => setV((x: any) => ({ ...x, note: e.target.value }))} style={{ ...inp, resize: 'vertical', fontFamily: 'inherit' }} placeholder={act === 'followup' ? 'e.g. Rewinding done, testing tomorrow — ready by Thursday' : ''}/></label>}
+          {!['approve', 'submit'].includes(act) && <label style={lbl}>{act === 'followup' ? 'What the vendor said *' : ['reject', 'not_repairable', 'cancel'].includes(act) ? 'Reason *' : 'Note'}<textarea rows={2} value={v.note ?? ''} onChange={e => setV((x: any) => ({ ...x, note: e.target.value }))} style={{ ...inp, resize: 'vertical', fontFamily: 'inherit' }} placeholder={act === 'followup' ? 'e.g. Rewinding done, testing tomorrow — ready by Thursday' : ''}/></label>}
           {err && <div role="alert" style={{ fontSize: 12.5, color: '#B91C1C' }}>{err}</div>}
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
             <button onClick={() => setAct('')} style={small}>Back</button>
-            <button disabled={busy} onClick={() => run(act, act === 'send' ? { ...v, sentAt: v.sentAt ? new Date(v.sentAt).toISOString() : undefined } : v)} style={btn('#1D4ED8', '#1D4ED8', '#fff')}>{busy ? 'Saving…' : 'Save'}</button>
+            {act === 'submit' && approver && <button disabled={busy} onClick={() => run('submit', {}, 'approve')} style={btn('#15803D', '#15803D', '#fff')}><ShieldCheck size={13}/> {busy ? 'Saving…' : 'Send & approve (self)'}</button>}
+            <button disabled={busy} onClick={() => run(act, act === 'send' ? { ...v, sentAt: v.sentAt ? new Date(v.sentAt).toISOString() : undefined } : ['submit', 'approve'].includes(act) ? {} : v)} style={btn(act === 'approve' ? '#15803D' : '#1D4ED8', act === 'approve' ? '#15803D' : '#1D4ED8', '#fff')}>{busy ? 'Saving…' : act === 'submit' ? 'Send for approval' : act === 'approve' ? 'Approve gate pass' : 'Save'}</button>
           </div>
         </div>}
         {act === 'print' && <PrintGatePass r={r} v={v} setV={setV} onDone={() => setAct('')}/>}
@@ -358,40 +453,29 @@ function Detail({ r, canWrite, approver, pos, userName, onClose, onChange, onEdi
   );
 }
 
-// gate pass print: copies + optional e-signature (password, as in the e-Signature module)
+// gate pass print: copies only — the signatures come from the record (put on when sent for approval / approved)
 function PrintGatePass({ r, v, setV, onDone }: { r: Rec; v: any; setV: (f: (x: any) => any) => void; onDone: () => void }) {
-  const [hasSig, setHasSig] = useState<boolean | null>(null), [pw, setPw] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
-  useEffect(() => { apiFetch('/api/signature').then((s: any) => { setHasSig(!!s.hasSignature); setV((x: any) => ({ ...x, byLine: x.byLine || s.byLine || s.defaultByLine || '' })); }).catch(() => setHasSig(false)); }, []);
+  const [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   const make = async () => {
     setErr(''); setBusy(true);
     try {
-      let signature = '', token = '';
-      if (v.withSig) {
-        if (!pw) { setErr('Enter your login password to use your signature'); setBusy(false); return; }
-        const s: any = await apiFetch('/api/signature/unlock', { method: 'POST', body: JSON.stringify({ password: pw }) });
-        signature = s.signature || ''; token = s.token || '';
-        if (!signature) { setErr('No signature saved — add it in the e-Signature module first'); setBusy(false); return; }
-      }
-      const file = await exportGatePassPDF(r, { copies: v.copies, signer: { name: v.name, byLine: v.byLine, signature } });
-      if (token) apiFetch('/api/signature/used', { method: 'POST', body: JSON.stringify({ fileName: file }), headers: { 'x-signature-token': token } }).catch(() => {});
-      toast.success(`${file} downloaded`); setPw(''); onDone();
+      const full: Rec = await apiFetch(`/api/service-orders/${r.id}`);   // carries the signature images
+      const file = await exportGatePassPDF(full as any, { copies: v.copies });
+      toast.success(`${file} downloaded`); onDone();
     } catch (e: any) { setErr(e?.message || 'Could not create the gate pass'); }
     setBusy(false);
   };
   const tog = (c: string) => setV((x: any) => ({ ...x, copies: x.copies.includes(c) ? x.copies.filter((y: string) => y !== c) : [...x.copies, c] }));
+  const st = (label: string, x?: SignStamp, wait?: string) => <div style={{ flex: '1 1 220px', fontSize: 12.5 }}><div style={{ fontSize: 11, fontWeight: 700, color: '#64748B' }}>{label}</div>{x ? signLine(x) : <span style={{ color: '#B45309' }}>{wait}</span>}</div>;
   return (
     <div data-act="print" style={{ border: '1px solid #C7D2FE', background: '#F8FAFF', borderRadius: 10, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div style={{ fontSize: 13, fontWeight: 800, color: '#1E3A8A' }}>Gate pass {r.gatePassNo || '(preview — not approved yet)'}</div>
+      <div style={{ fontSize: 13, fontWeight: 800, color: '#1E3A8A' }}>Gate pass {r.status === 'pending_approval' || !r.gatePassNo ? '(preview — not approved yet)' : r.gatePassNo}</div>
       <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 12.5 }}>{['Office copy', 'Security copy', 'Vendor copy'].map(c => <label key={c} style={{ display: 'flex', gap: 5, alignItems: 'center' }}><input type="checkbox" checked={v.copies?.includes(c)} onChange={() => tog(c)}/>{c}</label>)}</div>
-      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-        <label style={{ ...lbl, flex: '1 1 200px' }}>Prepared by<input value={v.name || ''} onChange={e => setV((x: any) => ({ ...x, name: e.target.value }))} style={inp}/></label>
-        <label style={{ ...lbl, flex: '1 1 200px' }}>Designation<input value={v.byLine || ''} onChange={e => setV((x: any) => ({ ...x, byLine: e.target.value }))} style={inp}/></label>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', background: '#fff', borderRadius: 8, padding: '8px 10px', border: '1px solid #E2E8F0' }}>
+        {st('Prepared by', r.preparedSign, 'not sent for approval yet')}
+        {st('Approved by', r.approvedSign, 'not approved yet — sign on paper or approve first')}
       </div>
-      <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 12.5 }}>
-        <label style={{ display: 'flex', gap: 5, alignItems: 'center', opacity: hasSig ? 1 : 0.5 }}><input type="radio" checked={!!v.withSig} disabled={!hasSig} onChange={() => setV((x: any) => ({ ...x, withSig: true }))}/><PenLine size={13}/> With my e-signature{hasSig === false ? ' (none saved)' : ''}</label>
-        <label style={{ display: 'flex', gap: 5, alignItems: 'center' }}><input type="radio" checked={!v.withSig} onChange={() => setV((x: any) => ({ ...x, withSig: false }))}/> Without signature (sign by hand)</label>
-      </div>
-      {v.withSig && <label style={lbl}><span style={{ display: 'flex', alignItems: 'center', gap: 5 }}><Lock size={12}/> Login password (to use your signature)</span><input type="password" value={pw} autoComplete="current-password" onChange={e => setPw(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') make(); }} style={inp}/></label>}
+      <div style={{ fontSize: 11.5, color: '#64748B' }}>Security (gate out) and the vendor sign on the printed copy.</div>
       {err && <div role="alert" style={{ fontSize: 12.5, color: '#B91C1C' }}>{err}</div>}
       <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
         <button onClick={onDone} style={{ ...btn('#fff', '#CBD5E1', '#334155'), padding: '5px 10px', fontSize: 11.5 }}>Back</button>

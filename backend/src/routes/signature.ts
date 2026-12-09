@@ -30,6 +30,14 @@ const unlocked = (req: Request, u: any) => {
   catch { return false; }
 };
 
+// For other modules: the caller's saved signature, only when the request carries a valid signature token
+// (password entered in the last 15 minutes). Used to sign an approval step on a record (e.g. a gate pass).
+export async function signatureOf(req: Request): Promise<{ name: string; byLine: string; image: string } | null> {
+  const u: any = await User.findById((req as any).user?.id).catch(() => null);
+  if (!u || !u.signature || !unlocked(req, u)) return null;
+  return { name: u.name || u.email, byLine: u.signatureBy || defaultByLine(u.role), image: u.signature };
+}
+
 router.get('/', async (req: Request, res: Response) => {      // no image here — only whether one is saved
   const u = await me(req); if (!u) return res.status(401).json({ message: 'Account not found' });
   res.json(status(u));
