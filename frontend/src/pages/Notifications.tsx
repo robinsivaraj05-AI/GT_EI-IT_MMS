@@ -11,7 +11,7 @@ import { notifChanged, ALERT_KEY, desktopAlertsOn } from '../utils/notifStore';
 // Manager / Deputy: team board — who has read / acknowledged what and when, overdue acknowledgements, remind, send a message.
 
 interface N {
-  id: string; toUserId: string; toName: string; kind: 'job' | 'task' | 'followup' | 'approval' | 'message' | 'info'; title: string; body: string; link: string;
+  id: string; toUserId: string; toName: string; kind: 'job' | 'task' | 'followup' | 'approval' | 'handover' | 'message' | 'info'; refType?: string; title: string; body: string; link: string;
   priority: 'Normal' | 'High' | 'Urgent'; dueDate: string; requireAck: boolean; fromName: string; fromUserId: string; batchId: string;
   sentAt: string; createdAt: string; readAt?: string; ackAt?: string; ackNote: string; closedAt?: string; closedNote: string; remindCount: number;
   status: 'unread' | 'read' | 'acknowledged' | 'closed'; ackDueAt: string | null; overdue: boolean;
@@ -23,6 +23,7 @@ const KIND: Record<N['kind'], { label: string; icon: React.ReactNode; c: string 
   task:     { label: 'Task',      icon: <ListTodo size={14}/>,      c: '#7C3AED' },
   followup: { label: 'Follow-up', icon: <Repeat size={14}/>,        c: '#C2410C' },
   approval: { label: 'Approval',  icon: <ShieldCheck size={14}/>,   c: '#15803D' },
+  handover: { label: 'Handover',  icon: <Repeat size={14}/>,        c: '#0F766E' },
   message:  { label: 'Message',   icon: <MessageSquare size={14}/>, c: '#0F766E' },
   info:     { label: 'Info',      icon: <Info size={14}/>,          c: '#475569' },
 };
@@ -139,7 +140,8 @@ function Mine() {
             {n.closedAt && !n.ackAt && <div style={{ fontSize: 12, color: '#64748B' }}>Closed {dtm(n.closedAt)} — {n.closedNote}</div>}
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} onClick={e => e.stopPropagation()}>
               {n.link && <button onClick={() => { read(n); nav(n.link); }} style={{ ...btn('#fff', '#C7D2FE', '#4338CA'), padding: '4px 10px', fontSize: 11.5 }}><ExternalLink size={12}/> Open</button>}
-              {todo(n) && !open && <button onClick={() => { setAckFor(n.id); setNote(''); read(n); }} style={{ ...btn('#15803D', '#15803D', '#fff'), padding: '4px 12px', fontSize: 11.5 }}><CheckCheck size={12}/> Acknowledge</button>}
+              {todo(n) && n.refType === 'shift-handover' && <button data-review onClick={() => { read(n); nav(n.link); }} style={{ ...btn('#0F766E', '#0F766E', '#fff'), padding: '4px 12px', fontSize: 11.5 }}><CheckCheck size={12}/> Review &amp; accept handover</button>}
+              {todo(n) && n.refType !== 'shift-handover' && !open && <button onClick={() => { setAckFor(n.id); setNote(''); read(n); }} style={{ ...btn('#15803D', '#15803D', '#fff'), padding: '4px 12px', fontSize: 11.5 }}><CheckCheck size={12}/> Acknowledge</button>}
             </div>
             {open && <div data-ack onClick={e => e.stopPropagation()} style={{ border: '1px solid #BBF7D0', background: '#F0FDF4', borderRadius: 8, padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>{QUICK.map(q => <button key={q} disabled={busy} onClick={() => ack(n, q)} style={{ ...btn('#fff', '#86EFAC', '#166534'), padding: '4px 10px', fontSize: 11.5 }}>{q}</button>)}</div>

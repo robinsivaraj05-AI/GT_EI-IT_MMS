@@ -12,6 +12,10 @@ const PendingJobSchema = new Schema({
   remarks:       { type: String, default: '' },
   completedBy:   { type: String, default: '' },
   completedDate: { type: String, default: '' },
+  // last shift handover that moved this job to a new In-Charge
+  takenOverFrom: { type: String, default: '' },
+  takenOverAt:   { type: Date },
+  handoverNo:    { type: String, default: '' },
 }, { timestamps: true });
 
 export default mongoose.model('PendingJob', PendingJobSchema);

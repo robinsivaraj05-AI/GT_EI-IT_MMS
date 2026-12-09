@@ -65,6 +65,7 @@ router.post('/read-all', async (req: Request, res: Response) => {
 router.post('/:id/ack', async (req: Request, res: Response) => {
   const n = await own(req, res); if (!n) return;
   if (n.ackAt) return res.json(out(n));
+  if (n.refType === 'shift-handover') return res.status(400).json({ message: 'Open the shift handover, tick the jobs you take over and press Accept' });
   const now = new Date(), note = str(req.body?.note, 500);
   const u = await Notification.findByIdAndUpdate(n._id, { $set: { ackAt: now, readAt: n.readAt || now, ackNote: note } }, { new: true });
   logActivity({ ...who(req), action: 'Acknowledged', item: n.title, details: note, path: req.originalUrl, method: 'POST' });

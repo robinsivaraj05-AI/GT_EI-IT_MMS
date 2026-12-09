@@ -83,6 +83,7 @@ export async function recordActivity(req: Request, res: Response, next: NextFunc
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
   if (req.path.startsWith('/users')) return next();   // login management writes its own, clearer log lines (and never the password)
   if (req.path.startsWith('/signature')) return next();
+  if (req.path.startsWith('/handovers')) return next();       // writes its own log lines
   if (req.path.startsWith('/notifications')) return next();   // reads are not changes; acknowledgements / messages write their own log lines   // e-Signature writes its own log lines (never the signature image)
   const user = (req as any).user;
   const path = req.path, body = req.body;

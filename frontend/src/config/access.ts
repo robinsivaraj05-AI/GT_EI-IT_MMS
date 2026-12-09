@@ -13,6 +13,7 @@ const ENGINEER_PAGES = [
   '/purchase/service',                                            // Service & Gate Pass: raise and sign requests, send, follow up, receive; approval is Manager / Deputy only
   '/purchase/followup',                                           // E&I Purchase Status — view only
   '/job-tracker',                                                 // Job Tracker: add / update jobs from site work
+  '/handover',                                                    // Shift Handover: hand over open jobs / accept the incoming handover
   '/material-requests',                                           // Material Request: raise; approval is Manager / Deputy only
   '/tools-log',                                                   // Tools log: issue / return / inspect tools
   '/tools-master',                                                // Tools master list + monthly audit

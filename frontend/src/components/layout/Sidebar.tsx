@@ -36,6 +36,7 @@ const navItems: NavItem[] = [
     label: 'Maintenance',  icon: <Wrench size={16} />,
     children: [
       { label: 'Job Tracker',    path: '/job-tracker',  icon: <Bell size={14} /> },
+      { label: 'Shift Handover', path: '/handover',     icon: <Repeat size={14} /> },
       { label: 'Material Request', path: '/material-requests', icon: <ClipboardList size={14} /> },
       { label: 'Tools Log',        path: '/tools-log',         icon: <Hammer size={14} /> },
       { label: 'Tools Master',     path: '/tools-master',      icon: <Package size={14} /> },

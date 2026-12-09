@@ -7,7 +7,7 @@ const NotificationSchema = new Schema({
   toUserId:   { type: String, default: '', index: true },   // login id ('' = no login found for that name)
   toName:     { type: String, default: '' },
   toEmpId:    { type: String, default: '' },
-  kind:       { type: String, enum: ['job', 'task', 'followup', 'approval', 'message', 'info'], default: 'message' },
+  kind:       { type: String, enum: ['job', 'task', 'followup', 'approval', 'handover', 'message', 'info'], default: 'message' },
   title:      { type: String, required: true },
   body:       { type: String, default: '' },
   link:       { type: String, default: '' },                 // app page to open, e.g. /job-tracker

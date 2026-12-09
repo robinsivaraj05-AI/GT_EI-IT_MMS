@@ -58,6 +58,7 @@ import FinanceEIPurReport from './pages/FinanceEIPurReport';
 import AMC from './pages/AMC';
 import JobTracker from './pages/JobTracker';
 import Notifications from './pages/Notifications';
+import ShiftHandover from './pages/ShiftHandover';
 import MaterialRequests from './pages/MaterialRequests';
 import ToolsLog from './pages/ToolsLog';
 import ToolsMaster from './pages/ToolsMaster';
@@ -105,6 +106,7 @@ export default function App() {
             {/* AMC */}
             <Route path="/amc" element={<AMC />} />
             <Route path="/job-tracker" element={<JobTracker />} />
+            <Route path="/handover" element={<ShiftHandover />} />
             <Route path="/material-requests" element={<MaterialRequests />} />
             <Route path="/tools-log" element={<ToolsLog />} />
             <Route path="/tools-master" element={<ToolsMaster />} />
