@@ -92,6 +92,10 @@ export default function ToolCustody() {
   const [error, setError] = useState('');
   const [tab, setTab] = useState<Tab>('custody');
   const [q, setQ] = useState('');
+  // link from Notifications → Team requests: ?tab=damage|audit&q=… opens that tab, searched
+  useEffect(() => { const tt = params.get('tab') as Tab | null, qq = params.get('q');
+    if (!tt || !['custody', 'audit', 'damage', 'clearance'].includes(tt)) return;
+    setTab(tt); if (qq) setQ(qq); setParams({}, { replace: true }); }, [params]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [holdingOnly, setHoldingOnly] = useState(false);
   const [openEmp, setOpenEmp] = useState<string | null>(null);
   const [openRow, setOpenRow] = useState<string | null>(null);

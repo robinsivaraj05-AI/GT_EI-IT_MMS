@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { Wallet, Plus, Save, Send, CheckCircle2, RotateCcw, Lock, Trash2, Download, TrendingUp, TrendingDown, CalendarRange,
   LayoutDashboard, ListChecks, History as HistoryIcon, Wand2, BarChart3, AlertTriangle, XCircle, MinusCircle, ChevronDown, ChevronRight, FolderKanban, Info, Equal, FileText, PenLine, Copy } from 'lucide-react';
@@ -70,6 +71,11 @@ export default function Budget() {
   const [doc, setDoc] = useState<BudgetDoc | null>(null);
   const [missing, setMissing] = useState(false), [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<'overview' | 'plan' | 'tracking' | 'yoy' | 'history'>('overview');
+  // link from Notifications → Team requests: ?year=2027&tab=plan opens the submitted plan
+  const [params, setParams] = useSearchParams();
+  const linkYear = useMemo(() => Number(params.get('year')) || 0, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const t = params.get('tab'); if (!t && !params.get('year')) return;
+    if (t && ['overview', 'plan', 'tracking', 'yoy', 'history'].includes(t)) setTab(t as 'plan'); setParams({}, { replace: true }); }, [params]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [po, setPo] = useState<{ monthly: number[]; total: number; count: number } | null>(null);
   const [showNew, setShowNew] = useState(false), [showReport, setShowReport] = useState(false);
 
@@ -81,7 +87,7 @@ export default function Budget() {
     apiFetch(`/api/budget/${y}/purchase`).then(setPo).catch(() => setPo(null));
     setLoading(false);
   };
-  useEffect(() => { loadYears().then(r => { const now = new Date().getFullYear(); const y = r.some(x => x.year === now) || !r.length ? now : r[r.length - 1].year; setYear(y); loadYear(y); }); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { loadYears().then(r => { const now = new Date().getFullYear(); const y = linkYear && r.some(x => x.year === linkYear) ? linkYear : r.some(x => x.year === now) || !r.length ? now : r[r.length - 1].year; setYear(y); loadYear(y); }); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const pick = (y: number) => { setYear(y); loadYear(y); };
   const refresh = (d: BudgetDoc) => { setDoc(d); setMissing(false); loadYears(); };
 

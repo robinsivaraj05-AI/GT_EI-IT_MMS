@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { HardHat, Briefcase, ListChecks, History, FileDown, Send, Save, Wand2, Copy, Plus, Trash2, X, Mail, BarChart3, UserPlus, BookmarkCheck, Package, PackagePlus, PackageMinus } from 'lucide-react';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
@@ -253,6 +254,12 @@ export default function PpeRequests() {
   // ── Individual / additional PPE requests ──
   const canRaise = !!user;
   const [ifilter, setIfilter] = useState<'all' | 'Pending' | 'Approved' | 'Handed over' | 'Rejected'>('all');
+  // link from Notifications → Team requests: ?tab=individual&q=PR-… opens the request (highlighted)
+  const [params, setParams] = useSearchParams();
+  const [hl, setHl] = useState('');
+  useEffect(() => { const tt = params.get('tab'), qq = params.get('q'); if (tt !== 'individual') return;
+    setTab('individual'); setIfilter('Pending'); setHl(qq || ''); setParams({}, { replace: true }); }, [params]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (hl && indiv.length) setTimeout(() => document.querySelector(`[data-ppe-req="${hl}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 200); }, [hl, indiv.length, tab]);
   type IRow = { itemId: string; name: string; unit: string; qty: number; size: string };
   const [raise, setRaise] = useState<{ empId: string; empName: string; designation: string; useType: 'Personal' | 'General'; reason: string; details: string; neededBy: string; items: IRow[] } | null>(null);
   const [idec, setIdec] = useState<{ r: PpeIndividual; decision: 'Approved' | 'Rejected'; comment: string; qty: number[] } | null>(null);
@@ -440,7 +447,7 @@ export default function PpeRequests() {
             <tbody>
               {shownIndiv.map(r => { const sc: Record<string, [string, string]> = { Pending: ['#FEF3C7', '#B45309'], Approved: ['#DBEAFE', '#1D4ED8'], 'Handed over': ['#DCFCE7', '#15803D'], Rejected: ['#FEE2E2', '#B91C1C'] };
                 const mine = !!user && r.raisedBy.includes(`(${user.email})`); return (
-                <tr key={r.id} style={{ background: r.status === 'Pending' ? '#FFFBEB' : undefined }}>
+                <tr key={r.id} data-ppe-req={r.reqNo} style={{ background: r.status === 'Pending' ? '#FFFBEB' : undefined, outline: hl && hl === r.reqNo ? '2px solid #F59E0B' : undefined, outlineOffset: -2 }}>
                   <td><div style={{ fontWeight: 800, color: '#D97706', fontFamily: 'monospace' }}>{r.reqNo}</div><div style={{ fontSize: 11, color: '#94A3B8' }}>{fmtD(r.createdAt)}{r.neededBy ? ` · need by ${fmtD(r.neededBy)}` : ''}</div></td>
                   <td style={{ wordBreak: 'break-word' }}><div style={{ fontWeight: 700 }}>{r.empName}</div><div style={{ fontSize: 11, color: '#64748B' }}>{r.designation}{r.empId && r.empId !== GENERAL_ID ? ` · ${r.empId}` : ''}</div>
                     <span style={{ display: 'inline-block', marginTop: 2, padding: '1px 7px', borderRadius: 8, fontSize: 10, fontWeight: 700, background: r.useType === 'General' ? '#DCFCE7' : '#EDE9FE', color: r.useType === 'General' ? '#15803D' : '#6D28D9' }}>{r.useType} use</span></td>

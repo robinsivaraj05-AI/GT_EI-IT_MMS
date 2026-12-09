@@ -86,9 +86,9 @@ export default function ToolsLog() {
   // Links from the Tools Master: ?issue=<toolId> opens Issue for that tool, ?q=<code> shows its history
   useEffect(() => {
     if (loading) return;
-    const iss = params.get('issue'), qq = params.get('q');
+    const iss = params.get('issue'), qq = params.get('q'), tt = params.get('tab') as Tab | null;
     if (!iss && !qq) return;
-    if (qq) { setQ(qq); setTab('all'); }
+    if (qq) { setQ(qq); setTab(tt || 'all'); }   // ?tab= from Notifications → Team requests (e.g. pending approval)
     if (iss && canWrite) openIssue(tools.some(t => t.id === iss) ? iss : '');
     setParams({}, { replace: true });
   }, [loading]);   // eslint-disable-line react-hooks/exhaustive-deps

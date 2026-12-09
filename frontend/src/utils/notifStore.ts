@@ -3,7 +3,7 @@ import { apiFetch } from './api';
 
 // One poller for the bell, the menu badge and the desktop alerts (every 60 s, on focus, and after a change)
 export interface NotifBrief { id: string; title: string; body: string; kind: string; priority: string; sentAt: string; status: string; link: string; overdue: boolean }
-export interface NotifSummary { unread: number; toAck: number; total: number; latest: NotifBrief[]; team?: { waiting: number; overdue: number; noLogin: number } }
+export interface NotifSummary { unread: number; toAck: number; total: number; latest: NotifBrief[]; team?: { waiting: number; overdue: number; noLogin: number }; requests?: number; requestsAll?: number }
 
 let state: NotifSummary | null = null;
 const subs = new Set<(s: NotifSummary | null) => void>();

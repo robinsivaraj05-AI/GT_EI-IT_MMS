@@ -207,7 +207,7 @@ export default function Header({ onMobileMenuToggle, isMobile }: HeaderProps) {
             </div>
             {!notif?.latest.length && <div style={{ padding: '18px 16px', fontSize: 12, color: '#94A3B8', textAlign: 'center' }}>You are all caught up.</div>}
             {notif?.latest.map(n => { const isNew = n.status === 'unread'; return (
-              <div key={n.id} data-bell-item onClick={() => { if (isNew) apiFetch(`/api/notifications/${n.id}/read`, { method: 'POST' }).then(notifChanged).catch(() => {}); setShowNotif(false); navigate('/notifications'); }}
+              <div key={n.id} data-bell-item onClick={() => { if (isNew) apiFetch(`/api/notifications/${n.id}/read`, { method: 'POST' }).then(notifChanged).catch(() => {}); setShowNotif(false); navigate(n.link || '/notifications'); }}
                 style={{ padding: '10px 16px', borderBottom: '1px solid #F9FAFB', background: isNew ? '#EFF6FF' : '#fff', cursor: 'pointer' }}
                 onMouseOver={e => (e.currentTarget.style.background = '#F8FAFC')}
                 onMouseOut={e => (e.currentTarget.style.background = isNew ? '#EFF6FF' : '#fff')}>
@@ -222,6 +222,7 @@ export default function Header({ onMobileMenuToggle, isMobile }: HeaderProps) {
                   </div>
                 </div>
               </div>); })}
+            {!!notif?.requestsAll && <div data-bell-requests onClick={() => { setShowNotif(false); navigate('/notifications?tab=requests'); }} style={{ padding: '9px 16px', fontSize: 12, fontWeight: 700, color: '#1D4ED8', background: '#EFF6FF', borderTop: '1px solid #BFDBFE', cursor: 'pointer' }}>{notif.requestsAll} team request{notif.requestsAll === 1 ? '' : 's'} waiting for your approval →</div>}
             {notif?.team && (notif.team.waiting > 0) && <div style={{ padding: '8px 16px', fontSize: 11.5, color: '#92400E', background: '#FFFBEB', borderTop: '1px solid #FDE68A' }}>Team: {notif.team.waiting} waiting acknowledgement{notif.team.overdue ? ` · ${notif.team.overdue} overdue` : ''}</div>}
             <div style={{ padding: '10px 16px', background: '#F8FAFC' }}>
               <button onClick={() => { navigate('/notifications'); setShowNotif(false); }} className="btn-secondary" style={{ width: '100%', fontSize: 12, justifyContent: 'center' }}>
