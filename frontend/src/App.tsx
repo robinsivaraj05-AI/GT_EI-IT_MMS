@@ -53,6 +53,7 @@ import PurchaseRFQ from './pages/PurchaseRFQ';
 import PurchasePO from './pages/PurchasePO';
 import PurchaseFollowup from './pages/PurchaseFollowup';
 import PurchaseCosting from './pages/PurchaseCosting';
+import ServiceOrders from './pages/ServiceOrders';
 import FinanceEIPurReport from './pages/FinanceEIPurReport';
 import AMC from './pages/AMC';
 import JobTracker from './pages/JobTracker';
@@ -160,6 +161,7 @@ export default function App() {
             <Route path="/purchase/po"       element={<PurchasePO />} />
             <Route path="/purchase/followup" element={<PurchaseFollowup />} />
             <Route path="/purchase/costing"  element={<PurchaseCosting />} />
+            <Route path="/purchase/service"  element={<ServiceOrders />} />
             {/* Finance */}
             <Route path="/finance/costing"        element={<FinanceDashboard />} />
             <Route path="/finance/ei-pur-report"  element={<FinanceEIPurReport />} />

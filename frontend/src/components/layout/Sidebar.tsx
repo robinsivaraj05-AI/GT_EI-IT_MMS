@@ -112,6 +112,7 @@ const navItems: NavItem[] = [
       { label: 'PO Follow-up',        path: '/purchase/po',       icon: <ClipboardList size={14} /> },
       { label: `${DEPT_ABBR} Purchase Status`, path: '/purchase/followup', icon: <BarChart3 size={14} /> },
       { label: 'Purchase Costing',    path: '/purchase/costing',  icon: <TrendingUp size={14} /> },
+      { label: 'Service & Gate Pass', path: '/purchase/service',  icon: <Truck size={14} /> },
     ],
   },
   {
