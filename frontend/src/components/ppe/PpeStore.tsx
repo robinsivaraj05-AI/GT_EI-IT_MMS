@@ -198,15 +198,19 @@ export function RequestRecordModal({ request: r, items, txns, isManager, saving,
 }
 
 // ── Issue from stock ──
-export function IssueModal({ request, items, txns, people, saving, onClose, onSave }: {
-  request?: PpeRequest; items: PpeItem[]; txns: PpeStockTxn[]; people: Who[]; saving: boolean; onClose: () => void; onSave: (body: any) => void;
+// "Other": PPE given to another department / an outside person (e.g. for an emergency job) — name + department typed in
+export const OTHER_ID = 'OTHER';
+export interface IssuePreset { itemId: string; name: string; unit: string }
+export function IssueModal({ request, preset, items, txns, people, saving, onClose, onSave }: {
+  request?: PpeRequest; preset?: IssuePreset; items: PpeItem[]; txns: PpeStockTxn[]; people: Who[]; saving: boolean; onClose: () => void; onSave: (body: any) => void;
 }) {
   const bal = useMemo(() => balancesOf(txns), [txns]);
   const [date, setDate] = useState(todayIso());
   const [remarks, setRemarks] = useState('');
   // single issue
   const [who, setWho] = useState('');
-  const [rows, setRows] = useState<Row[]>([{ itemId: '', name: '', unit: 'Nos', size: '', qty: 1 }]);
+  const [other, setOther] = useState({ name: '', dept: '', job: '' });
+  const [rows, setRows] = useState<Row[]>([preset ? { ...preset, size: '', qty: 1 } : { itemId: '', name: '', unit: 'Nos', size: '', qty: 1 }]);
   // monthly issue as per the request list (employees only; the General stock line stays in the store)
   const issued = useMemo(() => new Set(request ? txns.filter(t => t.kind === 'Issue' && t.refType === 'request' && t.refId === request.id).map(t => t.empId) : []), [txns, request]);
   const monthly = useMemo(() => !request ? [] : request.lines.filter(l => l.empId !== GENERAL_ID).map(l => ({ l, lines: request.items.map(i => {
@@ -225,10 +229,13 @@ export function IssueModal({ request, items, txns, people, saving, onClose, onSa
       return onSave({ requestId: request.id, date, remarks, issues });
     }
     const p = people.find(x => x.empId === who);
-    if (!p) return alert('Select who receives the PPE.');
+    if (!p && who !== OTHER_ID) return alert('Select who receives the PPE.');
+    if (who === OTHER_ID && (!other.name.trim() || !other.dept.trim())) return alert('Enter the name and the department of the person receiving the PPE.');
     const lines = rows.filter(x => x.qty > 0 && (x.itemId || x.name)).map(x => ({ itemId: x.itemId, name: x.name, unit: x.unit, size: x.size, qty: x.qty }));
     if (!lines.length) return alert('Enter at least one item and quantity.');
-    onSave({ empId: p.empId, empName: p.empId === GENERAL_ID ? 'General use' : p.empName, date, remarks, lines });
+    if (who === OTHER_ID) return onSave({ empId: OTHER_ID, empName: `${other.name.trim()} (${other.dept.trim()})`, date, lines,
+      remarks: ['Other department', other.job.trim() && `Job: ${other.job.trim()}`, remarks.trim()].filter(Boolean).join(' · ') });
+    onSave({ empId: p!.empId, empName: p!.empId === GENERAL_ID ? 'General use' : p!.empName, date, remarks, lines });
   };
   return (
     <Modal title={request ? `Issue ${request.requestNo} (${monthLabel(request.month)}) to employees` : 'Issue PPE from the store'} width={request ? 860 : 700} onClose={() => !saving && onClose()} footer={<>
@@ -236,7 +243,13 @@ export function IssueModal({ request, items, txns, people, saving, onClose, onSa
       <button className="btn-primary" disabled={saving || !need.size || short.length > 0} onClick={save} style={{ fontSize: 13 }}>{saving ? 'Saving…' : 'Issue from stock'}</button></>}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 12 }}>
         {!request && <label style={{ gridColumn: 'span 2' }}><span style={lbl}>Issued to *</span><select style={inp} value={who} onChange={e => setWho(e.target.value)}>
-          <option value="">Select employee</option>{people.map(p => <option key={p.empId} value={p.empId}>{p.empId === GENERAL_ID ? 'General use (team / visitors)' : `${p.empName} — ${p.designation} (${p.empId})`}</option>)}</select></label>}
+          <option value="">Select employee</option>{people.map(p => <option key={p.empId} value={p.empId}>{p.empId === GENERAL_ID ? 'General use (team / visitors)' : `${p.empName} — ${p.designation} (${p.empId})`}</option>)}
+          <option value={OTHER_ID}>Other — another department / person (emergency job)</option></select></label>}
+        {!request && who === OTHER_ID && <>
+          <label><span style={lbl}>Name *</span><input style={inp} value={other.name} onChange={e => setOther(o => ({ ...o, name: e.target.value }))} placeholder="Person receiving it"/></label>
+          <label><span style={lbl}>Department *</span><input style={inp} list="ppe-other-depts" value={other.dept} onChange={e => setOther(o => ({ ...o, dept: e.target.value }))} placeholder="e.g. Production, Mechanical"/>
+            <datalist id="ppe-other-depts">{['Production', 'Mechanical', 'Quality', 'Utilities', 'Stores', 'Civil', 'HSE', 'Contractor'].map(d => <option key={d} value={d}/>)}</datalist></label>
+          <label style={{ gridColumn: 'span 2' }}><span style={lbl}>Job / reason</span><input style={inp} value={other.job} onChange={e => setOther(o => ({ ...o, job: e.target.value }))} placeholder="e.g. Emergency breakdown at furnace — no stock in their store"/></label></>}
         <label><span style={lbl}>Date</span><input type="date" style={inp} max={todayIso()} value={date} onChange={e => setDate(e.target.value)}/></label>
         <label style={{ gridColumn: request ? 'span 2' : 'span 1' }}><span style={lbl}>Remarks</span><input style={inp} value={remarks} onChange={e => setRemarks(e.target.value)} placeholder="optional"/></label>
       </div>
@@ -305,7 +318,7 @@ export function AdjustModal({ items, txns, saving, onClose, onSave }: { items: P
 // ── PPE store tab ──
 export function PpeStoreTab({ items, txns, reqs, isManager, onReceive, onIssue, onAdjust, onUndo, onOpenRequest }: {
   items: PpeItem[]; txns: PpeStockTxn[]; reqs: PpeRequest[]; isManager: boolean;
-  onReceive: (r?: PpeRequest) => void; onIssue: (r?: PpeRequest) => void; onAdjust: () => void; onUndo: (t: PpeStockTxn) => void; onOpenRequest: (r: PpeRequest) => void;
+  onReceive: (r?: PpeRequest) => void; onIssue: (r?: PpeRequest, preset?: IssuePreset) => void; onAdjust: () => void; onUndo: (t: PpeStockTxn) => void; onOpenRequest: (r: PpeRequest) => void;
 }) {
   const [q, setQ] = useState('');
   const [view, setView] = useState<'stock' | 'moves'>('stock');
@@ -341,7 +354,7 @@ export function PpeStoreTab({ items, txns, reqs, isManager, onReceive, onIssue, 
         {tile('In stock', `${n0(pcs)} pcs`, `${stock.filter(x => x.bal > 0).length} PPE items`, '#2563EB')}
         {tile('Low / out of stock', String(low), 're-order or check', low ? '#DC2626' : '#15803D')}
         {tile('Received this month', `${n0(inM)} pcs`, monthLabel(thisMonth), '#15803D')}
-        {tile('Issued this month', `${n0(outM)} pcs`, 'to employees / general use', '#7C3AED')}
+        {tile('Issued this month', `${n0(outM)} pcs`, 'to employees / general / others', '#7C3AED')}
         {tile('Awaiting delivery', String(pending.length), 'requests sent / partly received', pending.length ? '#B45309' : '#64748B')}
       </div>
       {pending.length > 0 && <div className="glass-card" style={{ padding: '10px 14px', background: '#FFFBEB', border: '1px solid #FDE68A' }}>
@@ -372,7 +385,7 @@ export function PpeStoreTab({ items, txns, reqs, isManager, onReceive, onIssue, 
         </div>
         {view === 'stock' ? (
           <div style={{ overflowX: 'auto' }}><table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: 900 }}>
-            <thead><tr><th>Category</th><th>PPE item</th><th style={{ textAlign: 'right' }}>Received</th><th style={{ textAlign: 'right' }}>Issued</th><th style={{ textAlign: 'right' }}>Corrections</th><th style={{ textAlign: 'right' }}>In stock</th><th>By size</th><th style={{ textAlign: 'right' }}>Re-order level</th><th>Status</th><th>Last movement</th></tr></thead>
+            <thead><tr><th>Category</th><th>PPE item</th><th style={{ textAlign: 'right' }}>Received</th><th style={{ textAlign: 'right' }}>Issued</th><th style={{ textAlign: 'right' }}>Corrections</th><th style={{ textAlign: 'right' }}>In stock</th>{isManager && <th style={{ width: 70 }}/>}<th>By size</th><th style={{ textAlign: 'right' }}>Re-order level</th><th>Status</th><th>Last movement</th></tr></thead>
             <tbody>{shown.map(x => { const [st, bg, c] = status(x); return (
               <tr key={x.key} style={{ background: x.bal <= 0 ? '#FFFBFB' : undefined }}>
                 <td style={{ color: '#64748B' }}>{x.category}</td>
@@ -382,12 +395,14 @@ export function PpeStoreTab({ items, txns, reqs, isManager, onReceive, onIssue, 
                 <td style={{ textAlign: 'right', color: x.adj ? '#B45309' : '#CBD5E1' }}>{x.adj > 0 ? `+${x.adj}` : x.adj}</td>
                 <td style={{ textAlign: 'right' }}><span style={{ display: 'inline-block', minWidth: 44, textAlign: 'center', padding: '3px 8px', borderRadius: 8, fontSize: 15, fontWeight: 800, fontVariantNumeric: 'tabular-nums',
                   ...(x.bal <= 0 ? { background: '#FEF2F2', border: '1.5px solid #FECACA', color: '#DC2626' } : x.minStock && x.bal <= x.minStock ? { background: '#FFFBEB', border: '1.5px solid #FCD34D', color: '#B45309' } : { background: '#F0FDF4', border: '1.5px solid #86EFAC', color: '#15803D' }) }}>{x.bal}</span></td>
+                {isManager && <td>{x.bal > 0 && <button title={`Issue ${x.name}`} data-issue={x.name} onClick={() => onIssue(undefined, { itemId: x.itemId || '', name: x.name, unit: x.unit })}
+                  style={{ ...btn('#EFF6FF', '#93C5FD', '#1D4ED8'), padding: '3px 8px', fontSize: 11 }}><PackageMinus size={12}/> Issue</button>}</td>}
                 <td style={{ fontSize: 11, color: '#475569' }}>{[...x.sizes].filter(([, v]) => v).sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).map(([k, v]) => `${k}: ${v}`).join(' · ') || ''}</td>
                 <td style={{ textAlign: 'right', color: '#64748B' }}>{x.minStock || '—'}</td>
                 <td><span style={{ display: 'inline-block', padding: '2px 9px', borderRadius: 10, fontSize: 11, fontWeight: 700, background: bg, color: c }}>{st}</span></td>
                 <td style={{ fontSize: 11, color: '#64748B' }}>{fmtD(x.last)}</td>
               </tr>); })}
-              {shown.length === 0 && <tr><td colSpan={10} style={{ padding: 28, textAlign: 'center', color: '#94A3B8' }}>No PPE items. Set up the PPE master list first.</td></tr>}</tbody>
+              {shown.length === 0 && <tr><td colSpan={isManager ? 11 : 10} style={{ padding: 28, textAlign: 'center', color: '#94A3B8' }}>No PPE items. Set up the PPE master list first.</td></tr>}</tbody>
           </table></div>
         ) : (
           <div style={{ overflowX: 'auto' }}><table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: 1000 }}>

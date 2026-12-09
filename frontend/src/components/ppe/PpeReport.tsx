@@ -41,6 +41,7 @@ export default function PpeReport({ items, reqs, indiv, txns, people }: { items:
   const label = kind === 'month' ? monthLabel(month) : kind === 'year' ? `Year ${year}` : `${fmtD(from)} – ${fmtD(to)}`;
   const personOf = (empId: string, name: string) => {
     if (empId === GENERAL_ID || /^general use/i.test(name)) return { key: GENERAL_ID, name: 'General use / store', sub: 'team · visitors · spare' };
+    if (empId === 'OTHER') return { key: `other:${name}`, name, sub: 'Other department / person' };
     const p = people.find(x => (empId && x.empId === empId) || x.empName === name);
     return p ? { key: p.empId, name: p.empName, sub: `${p.designation} · ${p.empId}` } : { key: `name:${name}`, name, sub: 'not in current employee list' };
   };
