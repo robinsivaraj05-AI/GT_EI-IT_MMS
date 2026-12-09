@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { Bell, BellRing, CheckCheck, Send, AlertTriangle, Briefcase, ListTodo, Repeat, ShieldCheck, MessageSquare, X, Search, Trash2, ExternalLink, Users, Info, Clock } from 'lucide-react';
+import { Bell, BellRing, CheckCheck, Send, AlertTriangle, Briefcase, ListTodo, Repeat, ShieldCheck, MessageSquare, X, Search, Trash2, ExternalLink, Users, Info, Clock, Inbox, Package, Wrench, HardHat, Wallet, ClipboardCheck, ChevronRight } from 'lucide-react';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
-import { notifChanged, ALERT_KEY, desktopAlertsOn } from '../utils/notifStore';
+import { notifChanged, ALERT_KEY, desktopAlertsOn, useNotifSummary } from '../utils/notifStore';
 
 // Notifications: each login sees what was assigned to them (Job Tracker in-charge, Task List, follow-ups, gate pass approvals)
 // and messages from the Manager / Deputy, reads it and acknowledges it (with an optional reply).
@@ -53,8 +53,17 @@ const hTxt = (h: number | null) => h === null ? '—' : h < 1 ? `${Math.max(1, M
 export default function Notifications() {
   const { user } = useAuth();
   const mgr = !!user && ['manager', 'deputy_manager'].includes(user.role);
-  const [tab, setTab] = useState<'mine' | 'board'>('mine');
+  const [params, setParams] = useSearchParams();
+  const want = params.get('tab');
+  const asTab = (w: string | null) => (w === 'requests' || w === 'board' ? w : 'mine') as 'requests' | 'mine' | 'board';
+  const [tab, setTab] = useState(asTab(want));
   const [compose, setCompose] = useState(false);
+  const sum = useNotifSummary();
+  // Manager / Deputy: open on Team requests when something is waiting (unless a tab was asked for or chosen)
+  const chosen = useRef(!!want);
+  useEffect(() => { if (want) { chosen.current = true; setTab(asTab(want)); setParams({}, { replace: true }); } }, [want]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!chosen.current && mgr && sum && (sum.requestsAll || 0) > 0) { chosen.current = true; setTab('requests'); } }, [sum, mgr]);
+  const pick = (k: 'requests' | 'mine' | 'board') => { chosen.current = true; setTab(k); };
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div className="glass-card" style={{ padding: '14px 18px', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
@@ -66,12 +75,63 @@ export default function Notifications() {
         <DesktopToggle/>
         {mgr && <button onClick={() => setCompose(true)} style={btn('#1D4ED8', '#1D4ED8', '#fff')}><Send size={13}/> Send message</button>}
       </div>
-      {mgr && <div style={{ display: 'flex', gap: 6 }}>
-        {([['mine', 'My notifications'], ['board', 'Team acknowledgement board']] as const).map(([k, t]) => (
-          <button key={k} onClick={() => setTab(k)} style={{ ...btn(tab === k ? '#1E3A8A' : '#fff', tab === k ? '#1E3A8A' : '#CBD5E1', tab === k ? '#fff' : '#334155'), padding: '7px 14px' }}>{k === 'mine' ? <Bell size={13}/> : <Users size={13}/>} {t}</button>))}
+      {mgr && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        {([['requests', 'Team requests'], ['mine', 'My notifications'], ['board', 'Team acknowledgement board']] as const).map(([k, t]) => (
+          <button key={k} data-tab={k} onClick={() => pick(k)} style={{ ...btn(tab === k ? '#1E3A8A' : '#fff', tab === k ? '#1E3A8A' : '#CBD5E1', tab === k ? '#fff' : '#334155'), padding: '7px 14px' }}>
+            {k === 'requests' ? <Inbox size={13}/> : k === 'mine' ? <Bell size={13}/> : <Users size={13}/>} {t}
+            {k === 'requests' && !!sum?.requestsAll && <span style={{ background: tab === k ? '#fff' : '#DC2626', color: tab === k ? '#1E3A8A' : '#fff', borderRadius: 99, fontSize: 10.5, fontWeight: 800, padding: '0 6px', marginLeft: 2 }}>{sum.requestsAll}</span>}
+          </button>))}
       </div>}
-      {tab === 'mine' || !mgr ? <Mine/> : <Board onCompose={() => setCompose(true)}/>}
-      {compose && <Compose onClose={() => setCompose(false)} onSent={() => { setCompose(false); setTab('board'); notifChanged(); }}/>}
+      {!mgr || tab === 'mine' ? <Mine/> : tab === 'requests' ? <Requests/> : <Board onCompose={() => setCompose(true)}/>}
+      {compose && <Compose onClose={() => setCompose(false)} onSent={() => { setCompose(false); pick('board'); notifChanged(); }}/>}
+    </div>
+  );
+}
+
+// ────────────────────────── team requests (Manager / Deputy) ──────────────────────────
+// Everything the team has raised that waits for the Manager / Deputy, read live from each module.
+// Click a request to open it on its own page and continue there (approve / reject / hand over).
+interface TR { type: 'gatepass' | 'material' | 'tool' | 'damage' | 'selfaudit' | 'ppe' | 'budget'; refId: string; no: string; title: string; detail: string; who: string; at: string; urgent: boolean; link: string }
+const RT: Record<TR['type'], { label: string; icon: React.ReactNode; c: string; page: string }> = {
+  gatepass:  { label: 'Gate pass',        icon: <ShieldCheck size={14}/>,    c: '#15803D', page: 'Service & Gate Pass' },
+  material:  { label: 'Material request', icon: <Package size={14}/>,        c: '#2563EB', page: 'Material Request' },
+  tool:      { label: 'Tool issue',       icon: <Wrench size={14}/>,         c: '#7C3AED', page: 'Tools Log' },
+  damage:    { label: 'Tool damage',      icon: <AlertTriangle size={14}/>,  c: '#DC2626', page: 'Tool Custody' },
+  selfaudit: { label: 'Tool self-audit',  icon: <ClipboardCheck size={14}/>, c: '#0F766E', page: 'Tool Custody' },
+  ppe:       { label: 'PPE request',      icon: <HardHat size={14}/>,        c: '#C2410C', page: 'Safety · PPE' },
+  budget:    { label: 'Budget',           icon: <Wallet size={14}/>,         c: '#1D4ED8', page: 'Budget' },
+};
+function Requests() {
+  const nav = useNavigate();
+  const [rows, setRows] = useState<TR[]>([]), [loading, setLoading] = useState(true), [f, setF] = useState<'' | TR['type']>(''), [q, setQ] = useState('');
+  const load = async () => { try { setRows(await apiFetch('/api/notifications/requests')); } catch (e: any) { toast.error(e.message); } setLoading(false); };
+  useEffect(() => { load(); const h = () => load(); window.addEventListener('notif-changed', h); window.addEventListener('focus', h); const t = setInterval(load, 60_000);
+    return () => { window.removeEventListener('notif-changed', h); window.removeEventListener('focus', h); clearInterval(t); }; }, []);
+  const types = (Object.keys(RT) as TR['type'][]).filter(k => rows.some(r => r.type === k));
+  const shown = rows.filter(r => (!f || r.type === f) && (!q || `${r.no} ${r.title} ${r.detail} ${r.who}`.toLowerCase().includes(q.toLowerCase())));
+  const age = (s: string) => { const h = (Date.now() - new Date(s).getTime()) / 3600000; return h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} days`; };
+  return (
+    <div className="glass-card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+        <button onClick={() => setF('')} style={{ ...btn(!f ? '#1E3A8A' : '#fff', !f ? '#1E3A8A' : '#CBD5E1', !f ? '#fff' : '#334155'), padding: '4px 10px', fontSize: 11.5 }}>All ({rows.length})</button>
+        {types.map(k => <button key={k} data-rtype={k} onClick={() => setF(k)} style={{ ...btn(f === k ? RT[k].c : '#fff', f === k ? RT[k].c : '#CBD5E1', f === k ? '#fff' : '#334155'), padding: '4px 10px', fontSize: 11.5 }}>{RT[k].icon} {RT[k].label} ({rows.filter(r => r.type === k).length})</button>)}
+        <label style={{ position: 'relative', flex: '1 1 180px', maxWidth: 260, marginLeft: 'auto' }}><Search size={13} style={{ position: 'absolute', left: 8, top: 9, color: '#94A3B8' }}/>
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search number, person, item…" style={{ ...inp, paddingLeft: 26 }}/></label>
+      </div>
+      {loading ? <div style={{ padding: 24, textAlign: 'center', color: '#94A3B8', fontSize: 13 }}>Loading…</div>
+        : !shown.length ? <div style={{ padding: 30, textAlign: 'center', color: '#94A3B8', fontSize: 13 }}><CheckCheck size={22} color="#22C55E"/><div style={{ marginTop: 6 }}>{rows.length ? 'Nothing in this view' : 'No team requests waiting — everything has been decided.'}</div></div>
+        : shown.map(r => { const t = RT[r.type]; return (
+          <div key={r.type + r.refId} data-req={r.no} role="button" tabIndex={0} onClick={() => nav(r.link)} onKeyDown={e => { if (e.key === 'Enter') nav(r.link); }}
+            style={{ border: '1px solid #E2E8F0', borderLeft: `4px solid ${r.urgent ? '#DC2626' : t.c}`, borderRadius: 10, padding: '10px 12px', background: '#fff', display: 'flex', gap: 12, alignItems: 'center', cursor: 'pointer', flexWrap: 'wrap' }}
+            onMouseOver={e => (e.currentTarget.style.background = '#F8FAFC')} onMouseOut={e => (e.currentTarget.style.background = '#fff')}>
+            <div style={{ width: 34, height: 34, borderRadius: 9, background: t.c + '14', color: t.c, display: 'grid', placeItems: 'center', flexShrink: 0 }}>{t.icon}</div>
+            <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: '#1E293B' }}>{r.title}{r.urgent && <span style={{ fontSize: 10.5, color: '#DC2626', fontWeight: 800, marginLeft: 6 }}>URGENT</span>}</div>
+              {r.detail && <div style={{ fontSize: 12, color: '#475569', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.detail}</div>}
+              <div style={{ fontSize: 11.5, color: '#64748B' }}><span style={{ color: t.c, fontWeight: 700 }}>{t.label}</span>{r.no ? ` · ${r.no}` : ''} · raised by <b>{r.who || '—'}</b> · waiting {age(r.at)}</div>
+            </div>
+            <div style={{ fontSize: 11.5, fontWeight: 700, color: '#4338CA', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 2, marginLeft: 'auto' }}>Open in {t.page}<ChevronRight size={14}/></div>
+          </div>); })}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, Fragment } from 'react';
 import { PackagePlus, Plus, CheckCircle2, XCircle, Clock, Search, ChevronDown, ChevronRight, Edit2, Ban, Trash2, X, FileText, Layers } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { RFQ_UNITS, RFQ_CATEGORIES, RFQ_DEFAULT_FROM, RFQ_DEFAULT_EMAIL, RFQ_DEFAULT_PHONE, RFQ_DEFAULT_DEADLINE, toRfqUnit } from '../config/rfq';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
@@ -77,6 +77,9 @@ export default function MaterialRequests() {
   const [tab, setTab] = useState<'Pending' | 'Approved' | 'Rejected' | 'All'>('Pending');
   const [mine, setMine] = useState(false);
   const [q, setQ] = useState('');
+  // link from Notifications → Team requests: ?q=MR-… shows that request
+  const [params, setParams] = useSearchParams();
+  useEffect(() => { const qq = params.get('q'); if (qq) { setQ(qq); setTab('All'); setParams({}, { replace: true }); } }, [params]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [open, setOpen] = useState<string | null>(null);
   const [form, setForm] = useState<typeof BLANK | null>(null);
   const [editId, setEditId] = useState<string | null>(null);

@@ -4,6 +4,7 @@ import Notification from '../models/Notification';
 import User from '../models/User';
 import { actor } from '../services/notify';
 import { logActivity } from '../middleware/activityLog';
+import { teamRequests } from '../services/teamRequests';
 
 // /api/notifications
 //  everyone:          GET /mine, GET /summary, POST /:id/read, POST /read-all, POST /:id/ack
@@ -42,7 +43,16 @@ router.get('/summary', async (req: Request, res: Response) => {
     const rows = (await all({})).map(out).filter(n => n.toUserId !== me(req));
     team = { waiting: rows.filter(n => n.requireAck && !n.ackAt && !n.closedAt).length, overdue: rows.filter(n => n.overdue).length, noLogin: rows.filter(n => !n.toUserId && !n.closedAt && !n.ackAt).length };
   }
-  res.json({ unread, toAck, latest, team, total: toAck + (unread - mine.filter(n => n.status === 'unread' && n.requireAck).length) });
+  // Manager / Deputy: requests from the team waiting for them (live from each module). A gate pass whose approval
+  // notification is still unread is already counted in `unread`, so it is not counted twice.
+  let requests = 0, requestsAll = 0;
+  if (isMgr(req)) {
+    const unreadRefs = new Set(mine.filter(n => n.status === 'unread' && n.refType === 'service-order').map(n => n.refId));
+    const all = await teamRequests((req as any).user?.role);
+    requestsAll = all.length;   // shown on the Team requests tab and in the bell
+    requests = all.filter(r => !(r.type === 'gatepass' && unreadRefs.has(r.refId))).length;   // added to the badge total
+  }
+  res.json({ unread, toAck, latest, team, requests, requestsAll, total: toAck + (unread - mine.filter(n => n.status === 'unread' && n.requireAck).length) + requests });
 });
 
 const own = async (req: Request, res: Response) => {
@@ -74,6 +84,9 @@ router.post('/:id/ack', async (req: Request, res: Response) => {
 
 // ── Manager / Deputy ──
 router.use((req: Request, res: Response, next) => { if (!isMgr(req)) return res.status(403).json({ message: 'Only the Manager / Deputy Manager can do this' }); next(); });
+
+// requests raised by the team, waiting for the Manager / Deputy (gate pass, material, tools, PPE, budget)
+router.get('/requests', async (req: Request, res: Response) => res.json(await teamRequests((req as any).user?.role)));
 
 router.get('/board', async (req: Request, res: Response) => {
   const days = Math.min(365, Math.max(1, Number(req.query.days) || 60));
