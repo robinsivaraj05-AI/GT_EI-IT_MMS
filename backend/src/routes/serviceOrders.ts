@@ -8,6 +8,7 @@ import { signatureOf } from './signature';
 // e-signature, password checked through the signature token). Both are stored on the record and printed on every
 // copy of the gate pass. A Manager / Deputy may raise and approve their own request (marked self-approved).
 // Any change after sending (edit or return) puts the request back to draft and removes both signatures.
+// Edit / delete: Manager / Deputy at any stage. Engineers may only correct their own draft (not yet sent) and cannot delete.
 const router = Router();
 
 const str = (v: unknown, max = 200) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
@@ -17,10 +18,11 @@ const who = (req: Request) => { const u: any = (req as any).user || {}; return u
 const isApprover = (req: Request) => ['manager', 'deputy_manager'].includes((req as any).user?.role);
 const uid = (req: Request) => String((req as any).user?.id || '');
 // the list leaves the signature images out (only whether there is one); a single record carries them for printing
-const out = (d: any, list = false) => {
+// `mine`: raised by the calling login (the app's user id is the employee id, so the server decides this)
+const out = (d: any, list = false, me = '') => {
   const o = d.toObject ? d.toObject() : d;
   const sg = (x: any) => x && (list ? { name: x.name, byLine: x.byLine, at: x.at, signed: !!x.image } : { ...x, signed: !!x.image });
-  return { ...o, id: String(o._id), preparedSign: sg(o.preparedSign), approvedSign: sg(o.approvedSign) };
+  return { ...o, id: String(o._id), preparedSign: sg(o.preparedSign), approvedSign: sg(o.approvedSign), mine: !!me && o.requestedById === me };
 };
 // stamp for a step: name / designation / time, plus the e-signature image when the user chose to sign
 async function stamp(req: Request, wantSign: boolean) {
@@ -58,9 +60,9 @@ async function nextNo(field: 'srNo' | 'gatePassNo', prefix: string) {
   return `${prefix}${String(max + 1).padStart(4, '0')}`;
 }
 
-router.get('/', async (_req: Request, res: Response) => {
+router.get('/', async (req: Request, res: Response) => {
   const rows: any[] = await ServiceOrder.find({}).lean();
-  res.json(rows.map(r => out(r, true)).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))));
+  res.json(rows.map(r => out(r, true, uid(req))).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))));
 });
 
 // what is waiting for me — for the menu badge
@@ -76,7 +78,7 @@ router.get('/counts', async (req: Request, res: Response) => {
 router.get('/:id', async (req: Request, res: Response) => {
   const d = await ServiceOrder.findById(req.params.id).lean().catch(() => null);
   if (!d) return res.status(404).json({ message: 'Record not found' });
-  res.json(out(d));
+  res.json(out(d, false, uid(req)));
 });
 
 router.post('/', async (req: Request, res: Response) => {
@@ -99,23 +101,43 @@ router.post('/', async (req: Request, res: Response) => {
     d.history.push({ at: now, by: who(req), action: `Gate pass ${d.gatePassNo} approved (self-approved${st!.s.image ? ', signed' : ''})`, note: '' });
   }
   await d.save();
-  res.status(201).json(out(d));
+  res.status(201).json(out(d, false, uid(req)));
 });
 
-// edit the request (vendor, items, dates) — only before the material has left
+// edit the request — Manager / Deputy at any stage; an engineer only their own draft
 router.put('/:id', async (req: Request, res: Response) => {
   const d: any = await ServiceOrder.findById(req.params.id).catch(() => null);
   if (!d) return res.status(404).json({ message: 'Record not found' });
-  const before = ['draft', 'pending_approval', 'approved'].includes(d.status);
-  if (!before) {   // after dispatch only the expected return date, vendor contact and reason can change
-    const b = req.body || {};
-    if (b.expectedReturn !== undefined) d.expectedReturn = day(b.expectedReturn);
-    for (const k of ['vendorContact', 'vendorPhone', 'vendorAddress'] as const) if (b[k] !== undefined) d[k] = str(b[k], k === 'vendorAddress' ? 300 : 80);
-    d.history.push({ at: new Date(), by: who(req), action: 'Details updated', note: '' });
-    await d.save(); return res.json(out(d));
-  }
-  const h = header({ ...d.toObject(), ...req.body }), items = req.body?.items !== undefined ? cleanItems(req.body.items) : d.items;
+  const approver = isApprover(req);
+  if (!approver && !(d.status === 'draft' && (!d.requestedById || d.requestedById === uid(req))))
+    return res.status(403).json({ message: 'Only the Manager / Deputy Manager can edit this entry' });
+  const b = req.body || {};
+  const h = header({ ...d.toObject(), ...b });
   if (!h.vendor) return res.status(400).json({ message: 'Enter the vendor / service company' });
+  const before = ['draft', 'pending_approval', 'approved'].includes(d.status);
+  if (!before) {
+    // material already out / back: Manager / Deputy correct the record; the status stays, the change is in the history
+    if (b.items !== undefined) {
+      const items = cleanItems(b.items);
+      if (!items.length) return res.status(400).json({ message: 'Add at least one item' });
+      // keep what was already received against each line (by position)
+      items.forEach((it: any, k: number) => { const old = d.items[k]; it.receivedQty = old ? old.receivedQty || 0 : 0; it.returnCondition = old ? old.returnCondition || '' : ''; });
+      const over = items.find((it: any) => it.receivedQty > it.qty);
+      if (over) return res.status(400).json({ message: `"${over.description}": quantity cannot be less than already received (${over.receivedQty})` });
+      d.items = items;
+      if (['partially_received', 'received'].includes(d.status)) {
+        const all = items.every((it: any) => it.receivedQty >= it.qty);
+        d.status = all ? 'received' : 'partially_received'; if (all && !d.receivedAt) d.receivedAt = new Date();
+      }
+    }
+    Object.assign(d, h);
+    for (const k of ['vehicleNo', 'carrier', 'securityName', 'quoteRef', 'poNumber'] as const) if (b[k] !== undefined) d[k] = str(b[k], 80);
+    for (const k of ['quoteAmount', 'finalCost'] as const) if (b[k] !== undefined) d[k] = num(b[k]);
+    if (b.warrantyMonths !== undefined) d.warrantyMonths = Math.min(60, Math.round(num(b.warrantyMonths)));
+    d.history.push({ at: new Date(), by: who(req), action: 'Edited by Manager / Deputy (after dispatch)', note: str(b.editNote, 300) });
+    await d.save(); return res.json(out(d, false, uid(req)));
+  }
+  const items = b.items !== undefined ? cleanItems(b.items) : d.items;
   if (!items.length) return res.status(400).json({ message: 'Add at least one item' });
   Object.assign(d, h); d.items = items;
   // a change after sending for approval goes back to draft: signatures removed, sign and approve again
@@ -124,7 +146,7 @@ router.put('/:id', async (req: Request, res: Response) => {
     d.history.push({ at: new Date(), by: who(req), action: `Changed ${was === 'approved' ? 'after approval' : 'while waiting for approval'} — back to draft, send for approval again`, note: '' });
   } else d.history.push({ at: new Date(), by: who(req), action: 'Edited', note: '' });
   await d.save();
-  res.json(out(d));
+  res.json(out(d, false, uid(req)));
 });
 
 // workflow actions
@@ -213,15 +235,14 @@ router.post('/:id/action', async (req: Request, res: Response) => {
     default: return bad('Unknown action');
   }
   await d.save();
-  res.json(out(d));
+  res.json(out(d, false, uid(req)));
 });
 
 router.delete('/:id', async (req: Request, res: Response) => {
   if (!isApprover(req)) return res.status(403).json({ message: 'Only the Manager / Deputy Manager can delete' });
   const d: any = await ServiceOrder.findById(req.params.id).catch(() => null);
   if (!d) return res.status(404).json({ message: 'Record not found' });
-  if (!['draft', 'cancelled'].includes(d.status)) return res.status(409).json({ message: 'Only a draft or cancelled record can be deleted' });
-  await d.deleteOne();
+  await d.deleteOne();   // Manager / Deputy: any stage (the activity log keeps who deleted what)
   res.json({ ok: true });
 });
 

@@ -21,7 +21,7 @@ interface Rec {
   id: string; srNo: string; status: Status; purpose: string; priority: 'Normal' | 'Urgent'; returnable: boolean;
   vendor: string; vendorContact: string; vendorPhone: string; vendorAddress: string; section: string; requestedBy: string; reason: string;
   items: Item[]; expectedReturn: string; gatePassNo: string; approvedBy: string; approvedAt?: string;
-  requestedById?: string; preparedSign?: SignStamp; approvedSign?: SignStamp; selfApproved?: boolean;
+  requestedById?: string; mine?: boolean; preparedSign?: SignStamp; approvedSign?: SignStamp; selfApproved?: boolean;
   sentAt?: string; vehicleNo: string; carrier: string; securityName: string;
   quoteAmount: number; quoteRef: string; poNumber: string; receipts: { at: string; by: string; dcNo: string; items: { idx: number; qty: number; condition: string }[]; inspection: string; note: string }[];
   receivedAt?: string; finalCost: number; warrantyMonths: number; closedAt?: string;
@@ -62,6 +62,7 @@ const overdueDays = (r: Rec) => (OUT.includes(r.status) && r.returnable && r.exp
 const followDue = (r: Rec) => !!r.nextFollowUp && r.nextFollowUp <= today() && !['closed', 'cancelled', 'received'].includes(r.status);
 const emptyItem = (): Item => ({ description: '', make: '', serialNo: '', assetTag: '', qty: 1, unit: 'No', fault: '', estValue: 0 });
 const changed = () => window.dispatchEvent(new Event('svc-changed'));   // refreshes the menu badge
+const delMsg = (r: Rec) => `Delete ${r.srNo}${r.gatePassNo ? ` (gate pass ${r.gatePassNo})` : ''} permanently?` + (['draft', 'cancelled'].includes(r.status) ? '' : `\n\nIt is "${STATUS[r.status].label}" — its gate pass, follow-ups, receipts${r.finalCost ? ' and cost' : ''} will be removed from the register. This cannot be undone.`);
 
 // ── signing a step (send for approval / approve) with the user's own e-signature ──
 type Sign = { sign: boolean; pw: string };
@@ -152,6 +153,10 @@ export default function ServiceOrders() {
     return [r.srNo, r.gatePassNo, r.vendor, r.purpose, r.poNumber, r.section, ...r.items.flatMap(i => [i.description, i.serialNo, i.assetTag, i.make])].some(v => String(v || '').toLowerCase().includes(t));
   });
   const opened = rows.find(r => r.id === openId);
+  const removeRow = async (r: Rec) => {
+    if (!window.confirm(delMsg(r))) return;
+    try { await apiFetch(`/api/service-orders/${r.id}`, { method: 'DELETE' }); setRows(x => x.filter(y => y.id !== r.id)); changed(); toast.success(`${r.srNo} deleted`); } catch (e: any) { toast.error(e.message); }
+  };
 
   const exportXlsx = () => {
     const data = [['Service no.', 'Gate pass no.', 'Status', 'Purpose', 'Returnable', 'Vendor', 'Section', 'Item', 'Make / model', 'Serial no.', 'Asset / tag', 'Qty', 'Received qty', 'Condition', 'Fault', 'Requested by', 'Approved by', 'Sent on', 'Vehicle', 'Expected return', 'Days out', 'Overdue days', 'Quotation', 'PO no.', 'Received on', 'Final cost', 'Warranty (months)', 'Next follow-up', 'Last follow-up']];
@@ -204,7 +209,11 @@ export default function ServiceOrders() {
                     <td style={{ ...td, color: od ? '#DC2626' : undefined, fontWeight: od ? 700 : 400 }}>{r.returnable ? (r.expectedReturn ? dt(r.expectedReturn) : '—') : 'n/a'}{od > 0 && <div style={{ fontSize: 11, display: 'flex', alignItems: 'center', gap: 3 }}><AlertTriangle size={11}/> {od} days overdue</div>}</td>
                     <td style={td}><Badge s={r.status}/></td>
                     <td style={{ ...td, color: fd ? '#C2410C' : '#475569', fontWeight: fd ? 700 : 400 }}>{r.nextFollowUp && !['closed', 'cancelled'].includes(r.status) ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>{fd && <Clock size={11}/>}{dt(r.nextFollowUp)}</span> : '—'}</td>
-                    <td style={td}><button onClick={e => { e.stopPropagation(); setOpenId(r.id); }} style={{ ...btn('#fff', '#CBD5E1', '#334155'), padding: '3px 9px', fontSize: 11 }}>Open</button></td>
+                    <td style={{ ...td, whiteSpace: 'nowrap' }}><div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end' }}>
+                      <button onClick={e => { e.stopPropagation(); setOpenId(r.id); }} style={{ ...btn('#fff', '#CBD5E1', '#334155'), padding: '3px 9px', fontSize: 11 }}>Open</button>
+                      {approver && <button title="Edit" aria-label={`Edit ${r.srNo}`} onClick={e => { e.stopPropagation(); if (['pending_approval', 'approved'].includes(r.status) && !window.confirm('Changing this request takes it back to draft and removes the signatures. It must be signed and approved again. Continue?')) return; setForm(r); }} style={{ ...btn('#fff', '#CBD5E1', '#334155'), padding: '3px 7px' }}><Pencil size={12}/></button>}
+                      {approver && <button title="Delete" aria-label={`Delete ${r.srNo}`} onClick={e => { e.stopPropagation(); removeRow(r); }} style={{ ...btn('#fff', '#FCA5A5', '#B91C1C'), padding: '3px 7px' }}><Trash2 size={12}/></button>}
+                    </div></td>
                   </tr>); })}
             </tbody>
           </table>
@@ -231,7 +240,7 @@ function RequestForm({ rec, vendors, userName, approver, onClose, onSaved }: { r
   const save = async (mode: 'draft' | 'submit' | 'approve') => {
     setErr('');
     if (!f.vendor.trim()) return setErr('Enter the vendor / service company');
-    if (!sent && !f.items.some((i: Item) => i.description.trim())) return setErr('Add at least one item with a description');
+    if (!f.items.some((i: Item) => i.description.trim())) return setErr('Add at least one item with a description');
     setBusy(true);
     try {
       const headers = mode === 'draft' ? {} : await signHeader(sg);
@@ -257,25 +266,31 @@ function RequestForm({ rec, vendors, userName, approver, onClose, onSaved }: { r
       <div className="glass-card" onClick={e => e.stopPropagation()} style={{ background: '#fff', padding: 20, width: '100%', maxWidth: 980, maxHeight: '92vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center' }}><div style={{ fontSize: 16, fontWeight: 800, color: '#1E293B', marginRight: 'auto' }}>{rec ? `Edit ${rec.srNo}` : 'New service request'}</div><button onClick={onClose} style={{ border: 'none', background: 'none', cursor: 'pointer' }}><X size={18}/></button></div>
         {rec && ['pending_approval', 'approved'].includes(rec.status) && <div style={{ fontSize: 12, color: '#92400E', background: '#FFFBEB', border: '1px solid #FCD34D', borderRadius: 8, padding: '6px 10px' }}>{rec.status === 'approved' ? 'The gate pass is already approved.' : 'This request is waiting for approval.'} Saving a change takes it back to draft and removes the signatures — it must be signed and approved again.</div>}
-        {sent && <div style={{ fontSize: 12, color: '#475569', background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 8, padding: '6px 10px' }}>The material has left — only the vendor contact and expected return date can be changed.</div>}
+        {sent && <div style={{ fontSize: 12, color: '#92400E', background: '#FFFBEB', border: '1px solid #FCD34D', borderRadius: 8, padding: '6px 10px' }}>The material has already left — as Manager / Deputy you can correct any detail. The status stays as it is and the change is recorded in the history. Received quantities are kept.</div>}
         <div style={row}>
-          <label style={fld('2 1 260px')}>Vendor / service company *<input list="svc-vendors" value={f.vendor} disabled={!!sent} onChange={e => set({ vendor: e.target.value })} style={inp} placeholder="e.g. ABC Electrical Rewinding LLC"/></label>
+          <label style={fld('2 1 260px')}>Vendor / service company *<input list="svc-vendors" value={f.vendor} onChange={e => set({ vendor: e.target.value })} style={inp} placeholder="e.g. ABC Electrical Rewinding LLC"/></label>
           <datalist id="svc-vendors">{vendors.map(v => <option key={v} value={v}/>)}</datalist>
           <label style={fld()}>Contact person<input value={f.vendorContact} onChange={e => set({ vendorContact: e.target.value })} style={inp}/></label>
           <label style={fld()}>Phone<input value={f.vendorPhone} onChange={e => set({ vendorPhone: e.target.value })} style={inp}/></label>
         </div>
         <label style={lbl}>Vendor address<input value={f.vendorAddress} onChange={e => set({ vendorAddress: e.target.value })} style={inp} placeholder="Workshop location (printed on the gate pass)"/></label>
         <div style={row}>
-          <label style={fld('1 1 150px')}>Purpose<select value={f.purpose} disabled={!!sent} onChange={e => set({ purpose: e.target.value })} style={inp}>{PURPOSES.map(p => <option key={p}>{p}</option>)}</select></label>
-          <label style={fld('1 1 120px')}>Priority<select value={f.priority} disabled={!!sent} onChange={e => set({ priority: e.target.value })} style={inp}><option>Normal</option><option>Urgent</option></select></label>
-          <label style={fld('1 1 170px')}>Gate pass type<select value={f.returnable ? 'yes' : 'no'} disabled={!!sent} onChange={e => set({ returnable: e.target.value === 'yes' })} style={inp}><option value="yes">Returnable</option><option value="no">Non-returnable</option></select></label>
+          <label style={fld('1 1 150px')}>Purpose<select value={f.purpose} onChange={e => set({ purpose: e.target.value })} style={inp}>{PURPOSES.map(p => <option key={p}>{p}</option>)}</select></label>
+          <label style={fld('1 1 120px')}>Priority<select value={f.priority} onChange={e => set({ priority: e.target.value })} style={inp}><option>Normal</option><option>Urgent</option></select></label>
+          <label style={fld('1 1 170px')}>Gate pass type<select value={f.returnable ? 'yes' : 'no'} onChange={e => set({ returnable: e.target.value === 'yes' })} style={inp}><option value="yes">Returnable</option><option value="no">Non-returnable</option></select></label>
           {f.returnable && <label style={fld('1 1 150px')}>Expected return<input type="date" value={f.expectedReturn} onChange={e => set({ expectedReturn: e.target.value })} style={inp}/></label>}
-          <label style={fld('1 1 150px')}>Section / area<input value={f.section} disabled={!!sent} onChange={e => set({ section: e.target.value })} style={inp} placeholder="e.g. Furnace, Batch house"/></label>
-          <label style={fld('1 1 150px')}>Requested by<input value={f.requestedBy} disabled={!!sent} onChange={e => set({ requestedBy: e.target.value })} style={inp}/></label>
+          <label style={fld('1 1 150px')}>Section / area<input value={f.section} onChange={e => set({ section: e.target.value })} style={inp} placeholder="e.g. Furnace, Batch house"/></label>
+          <label style={fld('1 1 150px')}>Requested by<input value={f.requestedBy} onChange={e => set({ requestedBy: e.target.value })} style={inp}/></label>
         </div>
-        <label style={lbl}>Reason / fault summary<textarea value={f.reason} disabled={!!sent} rows={2} onChange={e => set({ reason: e.target.value })} style={{ ...inp, resize: 'vertical', fontFamily: 'inherit' }} placeholder="e.g. Motor winding burnt — insulation test failed (IR 0.2 MΩ)"/></label>
-        {!sent && <div>
-          <div style={{ fontSize: 12.5, fontWeight: 800, color: '#1E293B', marginBottom: 6 }}>Items going out</div>
+        <label style={lbl}>Reason / fault summary<textarea value={f.reason} rows={2} onChange={e => set({ reason: e.target.value })} style={{ ...inp, resize: 'vertical', fontFamily: 'inherit' }} placeholder="e.g. Motor winding burnt — insulation test failed (IR 0.2 MΩ)"/></label>
+        {sent && <div style={row}>
+          {([['vehicleNo', 'Vehicle no.'], ['carrier', 'Carried by'], ['securityName', 'Security guard'], ['quoteAmount', 'Quotation (AED)'], ['quoteRef', 'Quotation ref.'], ['poNumber', 'PO number'],
+            ...(rec?.status === 'closed' ? [['finalCost', 'Final cost (AED)'], ['warrantyMonths', 'Warranty (months)']] : [])] as [string, string][]).map(([k, t]) =>
+            <label key={k} style={fld('1 1 150px')}>{t}<input type={['quoteAmount', 'finalCost', 'warrantyMonths'].includes(k) ? 'number' : 'text'} min={0} value={f[k] ?? ''} onChange={e => set({ [k]: e.target.value })} style={inp}/></label>)}
+        </div>}
+        {sent && <label style={lbl}>Reason for the change<input value={f.editNote || ''} onChange={e => set({ editNote: e.target.value })} style={inp} placeholder="e.g. Serial no. corrected as per vendor DC"/></label>}
+        {<div>
+          <div style={{ fontSize: 12.5, fontWeight: 800, color: '#1E293B', marginBottom: 6 }}>Items going out{sent ? <span style={{ fontWeight: 500, color: '#64748B' }}> — a quantity cannot be less than already received</span> : null}</div>
           <div style={{ overflowX: 'auto' }}>
             <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 900 }}>
               <thead><tr>{['Description *', 'Make / model', 'Serial no.', 'Asset / tag', 'Qty', 'Unit', 'Fault / work required', 'Approx. value', ''].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
@@ -315,11 +330,12 @@ function RequestForm({ rec, vendors, userName, approver, onClose, onSaved }: { r
 // ────────────────────────── one record: steps, actions, follow-ups, history ──────────────────────────
 type Act = '' | 'submit' | 'approve' | 'reject' | 'send' | 'quotation' | 'repair_approved' | 'followup' | 'receive' | 'not_repairable' | 'close' | 'cancel' | 'print';
 function Detail({ r, canWrite, approver, pos, userName, onClose, onChange, onEdit, onDeleted }: { r: Rec; canWrite: boolean; approver: boolean; pos: { poNo: string; vendor: string }[]; userName: string; onClose: () => void; onChange: (r: Rec) => void; onEdit: () => void; onDeleted: () => void }) {
-  const { user } = useAuth();
   const [act, setAct] = useState<Act>(''), [v, setV] = useState<any>({}), [busy, setBusy] = useState(false), [err, setErr] = useState('');
   const [sg, setSg] = useState<Sign>({ sign: false, pw: '' }); const setSign = (p: Partial<Sign>) => setSg(x => ({ ...x, ...p }));
   const open = (a: Act, init: any = {}) => { setAct(a); setV(init); setErr(''); };
-  const mine = !!r.requestedById && r.requestedById === user?.id;
+  const mine = !!r.mine;
+  // edit: Manager / Deputy at any stage; an engineer only their own draft (before sending). Delete: Manager / Deputy only.
+  const canEdit = approver || (canWrite && r.status === 'draft' && (!r.requestedById || mine));
   const run = async (action: string, body: any = {}, then?: string) => {
     setBusy(true); setErr('');
     try {
@@ -335,7 +351,7 @@ function Detail({ r, canWrite, approver, pos, userName, onClose, onChange, onEdi
   };
   const editBack = () => { if (['pending_approval', 'approved'].includes(r.status) && !window.confirm('Changing this request takes it back to draft and removes the signatures. It must be signed and approved again. Continue?')) return; onEdit(); };
   const copyMsg = async () => { const t = approvalMessage(r); try { await navigator.clipboard.writeText(t); toast.success('Message copied — paste it in WhatsApp / e-mail to the Manager or Deputy'); } catch { window.prompt('Copy this message', t); } };
-  const del = async () => { if (!window.confirm(`Delete ${r.srNo}?`)) return; try { await apiFetch(`/api/service-orders/${r.id}`, { method: 'DELETE' }); toast.success('Deleted'); onDeleted(); } catch (e: any) { toast.error(e.message); } };
+  const del = async () => { if (!window.confirm(delMsg(r))) return; try { await apiFetch(`/api/service-orders/${r.id}`, { method: 'DELETE' }); toast.success('Deleted'); onDeleted(); } catch (e: any) { toast.error(e.message); } };
   const stepIdx = STEPS.findIndex(s => s[1].includes(r.status));
   const od = overdueDays(r), isOut = OUT.includes(r.status);
   const small = { ...btn('#fff', '#CBD5E1', '#334155'), padding: '5px 10px', fontSize: 11.5 };
@@ -384,22 +400,21 @@ function Detail({ r, canWrite, approver, pos, userName, onClose, onChange, onEdi
         {/* actions */}
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', paddingTop: 4, borderTop: '1px solid #F1F5F9' }}>
           {(r.gatePassNo || r.status === 'pending_approval') && <button onClick={() => open('print', { copies: ['Office copy', 'Security copy', 'Vendor copy'] })} style={btn('#fff', '#C7D2FE', '#4338CA')}><Printer size={13}/> {r.gatePassNo && r.status !== 'pending_approval' ? 'Print gate pass' : 'Preview gate pass'}</button>}
-          {canWrite && r.status === 'draft' && <><button onClick={onEdit} style={small}><Pencil size={12}/> Edit</button><button onClick={() => open('submit')} disabled={busy} style={btn('#1D4ED8', '#1D4ED8', '#fff')}><Send size={13}/> Send for gate pass approval</button></>}
+          {canWrite && r.status === 'draft' && <><button onClick={() => open('submit')} disabled={busy} style={btn('#1D4ED8', '#1D4ED8', '#fff')}><Send size={13}/> Send for gate pass approval</button></>}
           {approver && r.status === 'pending_approval' && <><button onClick={() => open('approve')} disabled={busy} style={btn('#15803D', '#15803D', '#fff')}><CheckCircle2 size={13}/> Approve gate pass</button><button onClick={() => open('reject')} style={small}><XCircle size={12}/> Return to draft</button></>}
           {r.status === 'pending_approval' && <button onClick={copyMsg} style={small}><Copy size={12}/> Copy message for approver</button>}
-          {canWrite && r.status === 'pending_approval' && <button onClick={editBack} style={small}><Pencil size={12}/> Edit</button>}
-          {canWrite && r.status === 'approved' && <><button onClick={() => open('send', { sentAt: new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) })} style={btn('#6D28D9', '#6D28D9', '#fff')}><Truck size={13}/> Mark as sent out (gate)</button><button onClick={editBack} style={small}><Pencil size={12}/> Edit</button></>}
+          {canWrite && r.status === 'approved' && <><button onClick={() => open('send', { sentAt: new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) })} style={btn('#6D28D9', '#6D28D9', '#fff')}><Truck size={13}/> Mark as sent out (gate)</button></>}
           {canWrite && isOut && <>
             {r.returnable && <button onClick={() => open('receive', { items: r.items.map((i, k) => ({ idx: k, qty: Math.max(0, i.qty - (i.receivedQty || 0)), condition: 'Repaired OK' })), inspection: 'OK', receivedAt: today() })} style={btn('#15803D', '#15803D', '#fff')}><PackageCheck size={13}/> Receive back</button>}
             <button onClick={() => open('followup', { nextDate: addDays(3), expectedReturn: r.expectedReturn })} style={btn('#fff', '#FDBA74', '#C2410C')}><MessageSquare size={13}/> Follow-up</button>
             {r.status !== 'partially_received' && <button onClick={() => open('quotation', { amount: r.quoteAmount || '', quoteRef: r.quoteRef })} style={small}><FileText size={12}/> Quotation received</button>}
             {r.status !== 'partially_received' && <button onClick={() => open('repair_approved', { poNumber: r.poNumber, amount: r.quoteAmount || '' })} style={small}><CheckCircle2 size={12}/> Repair approved / PO</button>}
             <button onClick={() => open('not_repairable')} style={{ ...small, color: '#B91C1C', borderColor: '#FCA5A5' }}><Ban size={12}/> Not repairable</button>
-            <button onClick={onEdit} style={small}><Pencil size={12}/> Contact / date</button>
           </>}
           {approver && ['received', 'not_repairable', 'partially_received'].includes(r.status) && <button onClick={() => open('close', { finalCost: r.quoteAmount || '', warrantyMonths: '' })} style={btn('#0F172A', '#0F172A', '#fff')}><Lock size={13}/> Close</button>}
           {canWrite && ['draft', 'pending_approval', 'approved'].includes(r.status) && <button onClick={() => open('cancel')} style={{ ...small, color: '#B91C1C', borderColor: '#FCA5A5' }}><Ban size={12}/> Cancel</button>}
-          {approver && ['draft', 'cancelled'].includes(r.status) && <button onClick={del} style={{ ...small, color: '#B91C1C', borderColor: '#FCA5A5' }}><Trash2 size={12}/> Delete</button>}
+          {canEdit && <button onClick={editBack} style={small}><Pencil size={12}/> Edit</button>}
+          {approver && <button onClick={del} style={{ ...small, color: '#B91C1C', borderColor: '#FCA5A5' }}><Trash2 size={12}/> Delete</button>}
         </div>
 
         {act && act !== 'print' && <div data-act={act} style={{ border: '1px solid #C7D2FE', background: '#F8FAFF', borderRadius: 10, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
