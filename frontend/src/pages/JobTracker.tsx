@@ -175,6 +175,8 @@ const InlineEmpSelect = ({ value, employees, onChange }: any) => (
       background: '#F8FAFC', color: value ? '#1E293B' : '#9CA3AF',
       border: '1px solid #E5E7EB', cursor: 'pointer', width: '100%', minWidth: 120 }}>
     <option value="">— Select —</option>
+    {/* keep a name that is not (or no longer) in the employee list */}
+    {value && !employees.some((e: any) => e.name === value) && <option value={value}>{value}</option>}
     {employees.map((e: any) => (
       <option key={e.id} value={e.name}>{e.name}</option>
     ))}
@@ -875,7 +877,7 @@ export default function JobTracker() {
             <div style={{ padding: '12px 18px', borderBottom: '1px solid #E2E8F0', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <CalendarDays size={16} color="#3b82f6" />
               <span style={{ fontWeight: 800, color: '#1e293b', fontSize: 14 }}>E&amp;I Weekly Task List</span>
-              <span style={{ fontSize: 12, color: '#64748b' }}>Open jobs with Responsible “GT-E&amp;I”, grouped by due-date week (Mon – Sun){canPlan ? ' · click a due date to change it' : ''}</span>
+              <span style={{ fontSize: 12, color: '#64748b' }}>Open jobs with Responsible “GT-E&amp;I”, grouped by due-date week (Mon – Sun){canPlan ? ' · click a due date to change it · if another engineer does the job, change the In-Charge first, then the status' : ''}</span>
               <span style={{ marginLeft: 'auto', fontSize: 12, fontWeight: 700, color: '#334155' }}>
                 {weekGroups.reduce((n, g) => n + g.jobs.length, 0)} open E&amp;I jobs
               </span>
@@ -964,7 +966,11 @@ export default function JobTracker() {
                                 <td style={{ color: '#475569', whiteSpace: 'nowrap' }}>{j.asset || 'Nil'}</td>
                                 <td style={{ fontWeight: 500, color: '#374151', whiteSpace: 'normal', wordBreak: 'break-word' }}>{j.description}</td>
                                 <td><Badge label={j.priority} cfg={pc} /></td>
-                                <td title={j.completedBy} style={{ color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{j.completedBy || 'Nil'}</td>
+                                <td title={canPlan ? 'Engineer doing this job — change it before updating the status' : j.completedBy} style={{ color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                  {canPlan
+                                    ? <InlineEmpSelect value={j.completedBy} employees={employees} onChange={(v: string) => updateDoingBy(j, v)} />
+                                    : (j.completedBy || 'Nil')}
+                                </td>
                                 <td style={{ textAlign: 'center' }}>
                                   <StatusSelect value={j.status} options={JOB_STATUSES} cfg={sc} onChange={(v: string) => updateStatus(j, v)} />
                                 </td>
