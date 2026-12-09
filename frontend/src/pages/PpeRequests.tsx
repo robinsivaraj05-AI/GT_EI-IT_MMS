@@ -9,7 +9,7 @@ import { PPE_CATEGORIES, PPE_UNITS, PROJECT_PER, SIZE_TYPES, monthLabel, monthsB
   GENERAL_ID, GENERAL_LINE, PPE_REASONS, REASON_NEEDS_DETAILS, type PpeItem, type PpeLine, type PpeProjLine, type PpeRequest, type PpeIndividual, type PpeStockTxn, stockKey } from '../config/ppe';
 import { buildPpePdf, ppeFileName } from '../utils/ppePDF';
 import PpeReport from '../components/ppe/PpeReport';
-import { PpeStoreTab, ReceiveModal, IssueModal, AdjustModal, RequestRecordModal, balancesOf, canReceive, receivedSummary, requestProgress } from '../components/ppe/PpeStore';
+import { PpeStoreTab, ReceiveModal, IssueModal, type IssuePreset, AdjustModal, RequestRecordModal, balancesOf, canReceive, receivedSummary, requestProgress } from '../components/ppe/PpeStore';
 
 // Safety → PPE Requests: PPE master list for E&I, monthly PPE per employee, project PPE (manpower × duration),
 // PDF + e-mail to the Safety team.
@@ -68,7 +68,7 @@ export default function PpeRequests() {
   // ── PPE store (department stock) ──
   const [rcv, setRcv] = useState<{ r?: PpeRequest; mode?: 'full' | 'part' } | null>(null);
   const [recId, setRecId] = useState<string | null>(null);   // delivery record of a request
-  const [iss, setIss] = useState<{ r?: PpeRequest } | null>(null);
+  const [iss, setIss] = useState<{ r?: PpeRequest; preset?: IssuePreset } | null>(null);
   const [adj, setAdj] = useState(false);
   const reloadStock = async () => setTxns(await apiFetch('/api/ppe/stock'));
   const saveRcv = (body: any) => call(async () => {
@@ -462,7 +462,7 @@ export default function PpeRequests() {
         </div>
       )
       : tab === 'store' ? (
-        <PpeStoreTab items={items} txns={txns} reqs={reqs} isManager={isManager} onReceive={r => setRcv({ r })} onIssue={r => setIss({ r })} onAdjust={() => setAdj(true)} onUndo={undoStock}
+        <PpeStoreTab items={items} txns={txns} reqs={reqs} isManager={isManager} onReceive={r => setRcv({ r })} onIssue={(r, preset) => setIss({ r, preset })} onAdjust={() => setAdj(true)} onUndo={undoStock}
           onOpenRequest={r => { if (r.type === 'Monthly') { setMonth(r.month); setTab('monthly'); } else openProject(r); }}/>
       )
       : tab === 'report' ? (
@@ -670,7 +670,7 @@ export default function PpeRequests() {
       {rcv && <ReceiveModal key={`${rcv.r?.id || 'direct'}-${rcv.mode || 'full'}`} request={rcv.r} mode={rcv.mode} reqs={reqs} items={items} txns={txns} saving={saving} onClose={() => setRcv(null)} onSave={saveRcv}/>}
       {recId && (() => { const r = reqs.find(x => x.id === recId); return r ? <RequestRecordModal request={r} items={items} txns={txns} isManager={isManager} saving={saving} onClose={() => setRecId(null)}
         onReceive={mode => { setRecId(null); setRcv({ r, mode }); }} onUndoReject={rid => undoReject(r, rid)}/> : null; })()}
-      {iss && <IssueModal request={iss.r} items={items} txns={txns} people={people} saving={saving} onClose={() => setIss(null)} onSave={saveIss}/>}
+      {iss && <IssueModal request={iss.r} preset={iss.preset} items={items} txns={txns} people={people} saving={saving} onClose={() => setIss(null)} onSave={saveIss}/>}
       {adj && <AdjustModal items={items} txns={txns} saving={saving} onClose={() => setAdj(false)} onSave={saveAdj}/>}
 
       {/* Send */}
