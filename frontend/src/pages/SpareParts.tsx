@@ -8,7 +8,7 @@ import {
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useEmployees } from '../context/EmployeeContext';
-import { SPARE_USE_AREAS, SPARE_PURPOSES, SPARE_CATEGORIES, classifySpare, printIssueSlip } from '../config/spares';
+import { SPARE_USE_AREAS, SPARE_PURPOSES, SPARE_CATEGORIES, classifySpare, printIssueSlip, nextSpareCode, SPARE_DISCIPLINES } from '../config/spares';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, Cell,
@@ -737,7 +737,7 @@ export default function SpareParts() {
       )}
 
       {/* Add/Edit Modal */}
-      {showAdd && <AddEditModal item={editItem} onSave={handleSave} onClose={()=>{setShowAdd(false);setEditItem(null);}}/>}
+      {showAdd && <AddEditModal item={editItem} spares={spares} onSave={handleSave} onClose={()=>{setShowAdd(false);setEditItem(null);}}/>}
       {catFix && (
         <div onClick={()=>!catBusy&&setCatFix(null)} style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.45)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:1000, padding:20 }}>
           <div onClick={e=>e.stopPropagation()} style={{ background:'white', borderRadius:16, width:'100%', maxWidth:900, maxHeight:'90vh', display:'flex', flexDirection:'column', boxShadow:'0 20px 60px rgba(0,0,0,0.15)' }}>
@@ -848,12 +848,20 @@ function IssueModal({ item, user, onIssue, onClose }: any) {
 }
 
 /* ─── ADD / EDIT MODAL ──────────────────────────────────────────────────── */
-function AddEditModal({ item, onSave, onClose }: any) {
-  const [form, setForm] = useState<any>({ ...BLANK, ...(item || {}) });
+function AddEditModal({ item, spares = [], onSave, onClose }: any) {
+  // New item: the spare code is built as GT-<ELE|INST>-<category code>-<next 5-digit no.> once the category is chosen
+  // (it can still be changed before saving). Editing keeps the existing code.
+  const [auto, setAuto] = useState('');
+  const [form, setForm] = useState<any>({ ...BLANK, ...(item ? {} : { discipline: 'ELE' }), ...(item || {}) });
+  const codeTaken = (c: string) => !!c.trim() && spares.some((s:any) => s._id !== item?._id && String(s.spareCode||'').trim().toLowerCase() === c.trim().toLowerCase());
 
   function set(k: string, v: any) {
     setForm((f: any) => {
       const next  = { ...f, [k]: v };
+      // discipline / category changed on a new item and the code is still the suggestion (or empty) → build the next code
+      if ((k === 'discipline' || k === 'category') && !item && (!f.spareCode || f.spareCode === auto)) {
+        const n = nextSpareCode(spares, next.discipline, next.category); setAuto(n); next.spareCode = n;
+      }
       const stock = Number(k==='currentStock' ? v : f.currentStock) || 0;
       const price = Number(k==='unitPrice'    ? v : f.unitPrice)    || 0;
       next.totalValue = stock * price;
@@ -864,6 +872,7 @@ function AddEditModal({ item, onSave, onClose }: any) {
   function submit(e: any) {
     e.preventDefault();
     if (!form.spareCode?.trim()) return alert('Spare Code is required');
+    if (codeTaken(form.spareCode)) return alert(`Spare Code ${form.spareCode.trim()} is already used — enter another code`);
     if (!form.itemName?.trim())  return alert('Item Name is required');
     if (!form.category)          return alert('Select the category');
     // keep the issued / received history when editing: opening = current + issued − received
@@ -886,11 +895,21 @@ function AddEditModal({ item, onSave, onClose }: any) {
 
             <div>
               <label style={labelStyle}>Spare Code <span style={{color:'#EF4444'}}>*</span></label>
-              <input value={form.spareCode||''} onChange={e=>set('spareCode',e.target.value)} placeholder="e.g. SP-E-001" style={fieldStyle}/>
+              <input data-spare-code value={form.spareCode||''} onChange={e=>set('spareCode',e.target.value)} placeholder="e.g. SP-E-001" style={{ ...fieldStyle, ...(codeTaken(form.spareCode||'') ? { borderColor:'#EF4444' } : {}) }}/>
+              {codeTaken(form.spareCode||'')
+                ? <div data-code-taken style={{ fontSize:10, color:'#DC2626', marginTop:4 }}>This code is already used by another spare</div>
+                : !item && <div data-code-hint style={{ fontSize:10, color:'#64748B', marginTop:4 }}>{!auto ? 'Select Electrical / Instrumentation and the category — the code GT-ELE-CAB-00001 is filled in' : form.spareCode === auto ? 'Next number for this discipline & category. You can change it.' : <>Suggested: <span onClick={()=>set('spareCode', auto)} style={{ color:'#3B82F6', cursor:'pointer', fontWeight:600 }}>{auto}</span></>}</div>}
             </div>
             <div>
               <label style={labelStyle}>Item Name <span style={{color:'#EF4444'}}>*</span></label>
               <input value={form.itemName||''} onChange={e=>set('itemName',e.target.value)} placeholder="Spare part name" style={fieldStyle}/>
+            </div>
+            <div>
+              <label style={labelStyle}>Electrical / Instrumentation</label>
+              <select data-discipline value={form.discipline||''} onChange={e=>set('discipline',e.target.value)} style={fieldStyle}>
+                {item && !form.discipline && <option value="">Not set</option>}
+                {SPARE_DISCIPLINES.map(d=><option key={d.key} value={d.key}>{d.label} ({d.key})</option>)}
+              </select>
             </div>
             <div>
               <label style={labelStyle}>Category</label>
