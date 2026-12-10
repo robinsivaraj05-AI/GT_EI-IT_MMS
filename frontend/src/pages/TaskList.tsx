@@ -19,7 +19,7 @@ interface Routine {
 }
 
 export const TASK_PAGES: [string, string][] = [['', '— none —'], ['/reports', 'Reports'], ['/attendance', 'Attendance'], ['/job-tracker', 'Job Tracker'], ['/material-requests', 'Material Request'],
-  ['/tools-master', 'Tools Master'], ['/tools-log', 'Tools Log'], ['/tool-custody', 'Tool Custody'], ['/spare-parts', 'Spare Parts'], ['/spare-consumption', 'Spare Consumption'],
+  ['/tools-master', 'Tools Master'], ['/tools-log', 'Tools Log'], ['/tool-custody', 'Tool Custody'], ['/spare-parts', 'Spare Parts'], ['/spare-requests', 'Spare Requests'], ['/spare-consumption', 'Spare Consumption'],
   ['/safety/ppe', 'PPE Requests'], ['/purchase/followup', 'Purchase Status'], ['/purchase/rfq', 'RFQ'], ['/iso', 'ISO / IMS'], ['/user-logins', 'User Logins'], ['/employees', 'Employee Profile']];
 const FREQ: [string, string][] = [['once', 'When needed (one time)'], ['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['quarterly', 'Quarterly'], ['yearly', 'Yearly']];
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];

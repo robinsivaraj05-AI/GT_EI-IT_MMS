@@ -46,7 +46,7 @@ export async function teamRequests(role: string): Promise<TeamRequest[]> {
   for (const d of await rows(SpareIssue, { status: 'Pending approval' }))
     out.push({ type: 'spareissue', refId: String(d._id), no: d.slipNo, title: `Spare issue — ${d.quantity} ${d.unit || ''} ${d.itemName}`.replace(/\s+/g, ' '),
       detail: [d.spareCode, d.area, d.equipment, d.purpose, d.jobRef && `job ${d.jobRef}`, `for ${d.issuedToName}`].filter(Boolean).join(' · '),
-      who: nm(d.issuedBy), at: at(d), urgent: /breakdown/i.test(String(d.purpose || '')), link: `/spare-consumption?q=${enc(d.slipNo)}` });
+      who: nm(d.issuedBy), at: at(d), urgent: /breakdown/i.test(String(d.purpose || '')), link: `/spare-requests?q=${enc(d.slipNo)}` });
   // Spare inventory housekeeping: one line each (not one per spare)
   let spares: any[] = [];
   try { const r: any = SparePart.find({}); spares = (typeof r?.lean === 'function' ? await r.lean() : await r) || []; } catch (e: any) { console.error('team requests spares:', e?.message); }

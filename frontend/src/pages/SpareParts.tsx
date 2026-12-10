@@ -372,7 +372,7 @@ export default function SpareParts() {
       {issued && issued.status === 'Pending approval' && (
         <div data-issue-pending style={{ display:'flex', alignItems:'center', gap:10, padding:'10px 14px', borderRadius:10, background:'#FEFCE8', border:'1px solid #FDE68A', color:'#854D0E', fontSize:13, flexWrap:'wrap' }}>
           <Hourglass size={16}/> <span><b>{issued.slipNo}</b> — {issued.quantity} {issued.unit} of {issued.itemName} for {issued.issuedToName} sent to the Manager / Deputy for approval. The stock is taken (and the cost counted) once it is approved.</span>
-          <button onClick={()=>navigate(`/spare-consumption?q=${encodeURIComponent(issued.slipNo)}`)} style={{ marginLeft:'auto', padding:'5px 12px', background:'white', border:'1px solid #FDE68A', borderRadius:7, color:'#854D0E', fontSize:12, cursor:'pointer', fontWeight:600 }}>View slip</button>
+          <button onClick={()=>navigate(`/spare-requests?q=${encodeURIComponent(issued.slipNo)}`)} style={{ marginLeft:'auto', padding:'5px 12px', background:'white', border:'1px solid #FDE68A', borderRadius:7, color:'#854D0E', fontSize:12, cursor:'pointer', fontWeight:600 }}>View slip</button>
           <button onClick={()=>setIssued(null)} style={{ background:'none', border:'none', cursor:'pointer', color:'#854D0E' }}><X size={15}/></button>
         </div>
       )}
@@ -816,7 +816,7 @@ export default function SpareParts() {
 }
 
 /* ─── ISSUE SLIP MODAL (full or partial quantity) ───────────────────────── */
-function IssueModal({ item, user, onIssue, onClose }: any) {
+export function IssueModal({ item, user, onIssue, onClose }: any) {
   const { employees } = useEmployees();
   const active = employees.filter((e:any) => e.status !== 'resigned' && e.status !== 'not_joined').sort((a:any,b:any)=>a.name.localeCompare(b.name));
   const key = (x: string) => (x||'').toLowerCase().replace(/^\s*(mr|mrs|ms|miss|dr)\b\.?/,'').replace(/[^a-z]/g,'');
