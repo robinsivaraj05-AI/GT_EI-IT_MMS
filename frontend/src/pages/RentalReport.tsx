@@ -267,19 +267,18 @@ export default function RentalReport() {
     const drawPageHeader = (title: string, subtitle: string) => {
       // Purple header band
       doc.setFillColor(...PURPLE);
-      doc.rect(0, 0, W, 36, 'F');
+      doc.rect(0, 0, W, 22, 'F');                       // slim heading band
       // Logo box (white background at right)
       if (logoB64) {
         doc.setFillColor(255, 255, 255);
-        doc.rect(W - 76, 2, 74, 32, 'F');
-        doc.addImage(logoB64, 'PNG', W - 74, 5, 70, 14, undefined, 'FAST');
+        doc.rect(W - 66, 2.5, 63, 17, 'F');
+        doc.addImage(logoB64, 'PNG', W - 63, 5, 57, 11.4, undefined, 'FAST');
       }
       doc.setTextColor(255, 255, 255);
-      doc.setFontSize(14); doc.setFont('helvetica', 'bold');
-      doc.text(title, 14, 14);
-      doc.setFontSize(9); doc.setFont('helvetica', 'normal');
-      doc.text(subtitle, 14, 21);
-      doc.text(`Generated: ${today}`, 14, 28);
+      doc.setFontSize(13); doc.setFont('helvetica', 'bold');
+      doc.text(title, 14, 10);
+      doc.setFontSize(8.5); doc.setFont('helvetica', 'normal');
+      doc.text(`${subtitle}   ·   Generated: ${today}`, 14, 16.5);
     };
 
     // ── PAGE 1 ─────────────────────────────────────────────────────────────
@@ -287,32 +286,32 @@ export default function RentalReport() {
 
     // Info block
     doc.setFillColor(...LIGHT_P);
-    doc.rect(0, 36, W, 24, 'F');
+    doc.rect(0, 22, W, 17, 'F');
     doc.setTextColor(30, 41, 59);
     doc.setFontSize(9); doc.setFont('helvetica', 'bold');
-    doc.text('EQUIPMENT:', 14, 45);
-    doc.text('VENDOR:', 14, 52);
+    doc.text('EQUIPMENT:', 14, 29);
+    doc.text('VENDOR:', 14, 35);
     doc.setFont('helvetica', 'normal');
-    doc.text(equipLabel, 50, 45);
-    doc.text(vendorLabel, 50, 52);
+    doc.text(equipLabel, 50, 29);
+    doc.text(vendorLabel, 50, 35);
     doc.setFont('helvetica', 'bold');
-    doc.text('PERIOD:', W/2, 45);
-    doc.text('TOTAL COST:', W/2, 52);
+    doc.text('PERIOD:', W/2, 29);
+    doc.text('TOTAL COST:', W/2, 35);
     doc.setFont('helvetica', 'normal');
-    doc.text(label, W/2 + 28, 45);
+    doc.text(label, W/2 + 28, 29);
     doc.setTextColor(...PURPLE);
     doc.setFontSize(11); doc.setFont('helvetica', 'bold');
-    doc.text(`AED ${fmt(grandTotal)}`, W/2 + 28, 52);
+    doc.text(`AED ${fmt(grandTotal)}`, W/2 + 28, 35);
 
     // KPI strip
     doc.setFontSize(8); doc.setTextColor(100,116,139); doc.setFont('helvetica', 'normal');
     doc.text(
       `Equipment Entries: ${equipRows.length}   |   Working Hrs: ${totalWorkHours}h   |   OT Hrs: ${totalOTHours}h   |   Equipment Cost: AED ${fmt(equipCostTotal)}   |   Accessories: AED ${fmt(accessCostTotal)}`,
-      14, 66
+      14, 45
     );
 
     // Equipment-wise breakdown
-    let startY = 72;
+    let startY = 51;
     if (equipGroups.length > 0) {
       doc.setFontSize(10); doc.setFont('helvetica', 'bold'); doc.setTextColor(...PURPLE);
       doc.text('EQUIPMENT-WISE COST BREAKDOWN', 14, startY);
@@ -351,16 +350,9 @@ export default function RentalReport() {
       });
     }
 
-    // Signature lines on page 1
-    const sigY = (doc as any).lastAutoTable ? (doc as any).lastAutoTable.finalY + 16 : startY + 16;
-    if (sigY < doc.internal.pageSize.getHeight() - 25) {
-      doc.setDrawColor(203,213,225); doc.setLineWidth(0.3);
-      doc.line(14, sigY, 90, sigY);
-      doc.line(W - 90, sigY, W - 14, sigY);
-      doc.setFontSize(8); doc.setTextColor(100,116,139); doc.setFont('helvetica','normal');
-      doc.text('Prepared by (E&I Dept.)', 14, sigY + 5);
-      doc.text('Approved by (Finance)', W - 90, sigY + 5);
-    }
+    // The e-signature (when chosen at download) goes here, once — under the summary on page 1.
+    // No empty "Prepared by / Approved by" lines.
+    (doc as any).__signAt = { page: 1, y: ((doc as any).lastAutoTable ? (doc as any).lastAutoTable.finalY : startY) + 8 };
 
     // ── PAGE 2: Detailed Equipment Entries ────────────────────────────────
     if (equipRows.length > 0) {
@@ -383,7 +375,7 @@ export default function RentalReport() {
       ]);
 
       autoTable(doc, {
-        startY: 42,
+        startY: 28,
         head: [['Date','Equipment','Vendor','PO No.','Work Type','Operator','Hrs','OT','Rate Type','Rate','Cost (AED)','Status']],
         body: detailBody,
         foot: [['','','','','','',`${totalWorkHours}h`,`${totalOTHours}h`,'','TOTAL',`AED ${fmt(equipCostTotal)}`,'']],
@@ -414,7 +406,7 @@ export default function RentalReport() {
       }));
 
       autoTable(doc, {
-        startY: 42,
+        startY: 28,
         head: [['Date','Equipment','PO No.','Item','Category','Qty','Unit','Rate/Unit','Item Total','Entry Total']],
         body: accBody,
         foot: [['','','','','','','','TOTAL','',`AED ${fmt(accessCostTotal)}`]],
@@ -435,7 +427,7 @@ export default function RentalReport() {
       doc.text(`Page ${i} of ${pageCount}  —  E&I Dept. Rental Equipment Report  —  ${label}`, W/2, doc.internal.pageSize.getHeight() - 5, { align: 'center' });
     }
 
-    doc.save(`Rental_Report_${equipLabel.replace(/[^a-zA-Z0-9]/g,'_')}_${label.replace(/\s+/g,'_')}.pdf`);
+    await doc.save(`Rental_Report_${equipLabel.replace(/[^a-zA-Z0-9]/g,'_')}_${label.replace(/\s+/g,'_')}.pdf`);
     toast.success('PDF saved — ready to send to Finance');
   };
 
