@@ -1,3 +1,4 @@
+import { printReport } from '../utils/reportSignature';
 // Shared by Spare Inventory (issue slip) and Spare Consumption
 export const SPARE_USE_AREAS = ['Batch Plant', 'Furnace', 'Rolling Machine', 'Lehr', 'Cutting Line', 'Solar Processing Line', 'Switchgear', 'Substation-1', 'Substation-2', 'Green House', 'Utility', 'General'];
 export const SPARE_PURPOSES = ['Breakdown repair', 'Preventive maintenance', 'Replacement / upgrade', 'Project / modification', 'Shutdown job', 'Other'];
@@ -24,7 +25,7 @@ export function printIssueSlip(s: any) {
     ${(s.returns || []).length ? `<table>${(s.returns || []).map((r: any) => row(`Returned ${fmtD(r.date)}`, `${r.qty} ${s.unit || ''} — ${r.remarks || ''} (${nameOnly(r.by)})`)).join('')}</table>` : ''}
     <div class="sig"><div>Issued by (store)</div><div>Received by</div><div>Approved by</div></div>
     <script>window.onload=()=>setTimeout(()=>window.print(),300)</script></body></html>`;
-  const w = window.open('', '_blank'); if (!w) return; w.document.write(html); w.document.close();
+  printReport(html, `Issue slip ${s.slipNo || ''}`);
 }
 
 // Spare categories (E&I store). Anything else goes to OTHERS.

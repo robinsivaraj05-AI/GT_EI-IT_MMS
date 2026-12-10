@@ -6,6 +6,7 @@ import * as XLSX from 'xlsx';
 import { useEmployees } from '../context/EmployeeContext';
 import { apiFetch } from '../utils/api';
 import { RFQ_UNITS, RFQ_DEFAULT_FROM, RFQ_DEFAULT_EMAIL, RFQ_DEFAULT_PHONE, RFQ_DEFAULT_DEADLINE } from '../config/rfq';
+import { printReport } from '../utils/reportSignature';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface RFQItem {
@@ -238,10 +239,7 @@ function printRFQ(rfq: RFQ) {
   <script>window.onload=()=>window.print();</script>
   </body></html>`;
 
-  const w = window.open('','_blank');
-  if (!w) return;
-  w.document.write(html);
-  w.document.close();
+  printReport(html, `RFQ ${rfq.rfqNo || ''}`);
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────

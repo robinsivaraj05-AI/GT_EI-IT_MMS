@@ -11,6 +11,9 @@ import { installAuthFetch } from './utils/authFetch'
 // Attach the login token to every /api request (must run before the app renders)
 installAuthFetch()
 
+// Every report PDF download asks: with my e-signature / without signature
+import('jspdf').then(m => import('./utils/reportSignature').then(r => r.installReportSignature(m.jsPDF || m.default))).catch(() => {})
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>

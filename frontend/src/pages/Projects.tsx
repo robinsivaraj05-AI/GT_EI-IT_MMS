@@ -5,6 +5,7 @@ import type { Project } from '../types';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { useEmployees } from '../context/EmployeeContext';
 import { apiFetch } from '../utils/api';
+import { printReport } from '../utils/reportSignature';
 
 const EMPTY_FORM = {
   name: '', type: 'electrical', priority: 'high', projectManager: '',
@@ -165,8 +166,7 @@ h1{font-size:22px;margin:0 0 4px}h2{font-size:14px;color:#555;margin:0 0 20px;fo
 ${p.teamMembers?.length ? `<div class="field"><div class="label">Team Members</div><div class="team">${p.teamMembers.map(m => `<span class="tag">${m}</span>`).join('')}</div></div>` : ''}
 <div class="footer">MMS — Maintenance Management System &nbsp;·&nbsp; ${new Date().toLocaleString('en-IN')}</div>
 <script>window.print();<\/script></body></html>`;
-    const w = window.open('', '_blank');
-    if (w) { w.document.write(html); w.document.close(); }
+    printReport(html, `Project ${p.name || ''}`);
   };
 
   const handleCreate = async () => {

@@ -22,7 +22,7 @@ const failed = (id: string) => { const f = fails.get(id); fails.set(id, { n: (f 
 
 const me = async (req: Request) => User.findById((req as any).user.id) as any;
 const who = (u: any) => ({ userId: String(u._id), role: u.role, userName: `${u.name} (${u.email})`, module: 'e-Signature' });
-const status = (u: any) => ({ hasSignature: !!u.signature, updatedAt: u.signatureAt || null, byLine: u.signatureBy || defaultByLine(u.role), defaultByLine: defaultByLine(u.role) });
+const status = (u: any) => ({ name: u.name || u.email, hasSignature: !!u.signature, updatedAt: u.signatureAt || null, byLine: u.signatureBy || defaultByLine(u.role), defaultByLine: defaultByLine(u.role) });
 
 // the signature token proves the password was entered in the last 15 minutes, for this login only
 const unlocked = (req: Request, u: any) => {
