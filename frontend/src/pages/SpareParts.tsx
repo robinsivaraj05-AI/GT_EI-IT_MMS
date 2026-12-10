@@ -3,9 +3,9 @@ import { useState, useEffect, useRef } from 'react';
 import {
   Package, DollarSign, Search, Download, Upload,
   Plus, Edit2, Trash2, RefreshCw, ChevronUp, ChevronDown, ChevronLeft,
-  ChevronRight, X, Check, FileText, BarChart2, ClipboardList, TrendingUp, Printer,
+  ChevronRight, X, Check, FileText, BarChart2, ClipboardList, TrendingUp, Printer, TrendingDown, Hourglass,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useEmployees } from '../context/EmployeeContext';
 import { SPARE_USE_AREAS, SPARE_PURPOSES, SPARE_CATEGORIES, classifySpare, printIssueSlip } from '../config/spares';
@@ -49,8 +49,10 @@ const CHART_COLORS = ['#3B82F6','#8B5CF6','#22C55E','#F59E0B','#EF4444','#06B6D4
 
 const BLANK: any = {
   spareCode:'', itemName:'', category:'', area:'', storeName:'Main Store',
-  unit:'Nos', currentStock:0, unitPrice:0, poNumber:'',
+  unit:'Nos', currentStock:0, minStock:0, unitPrice:0, poNumber:'',
 };
+// Minimum stock reached: re-order level set and the stock is at or below it
+const isLow = (s:any) => Number(s.minStock) > 0 && (Number(s.currentStock) || 0) <= Number(s.minStock);
 
 function fmt(n: number) { return (n || 0).toLocaleString('en-AE'); }
 function fmtAED(n: number) {
@@ -69,6 +71,8 @@ export default function SpareParts() {
   const [issueItem, setIssueItem] = useState<any>(null);
   const [issued,    setIssued]    = useState<any>(null);   // last slip, for the "print" banner
   const [showOut,   setShowOut]   = useState(false);       // include out-of-stock spares
+  const [lowOnly,   setLowOnly]   = useState(false);       // only spares at / below minimum stock
+  const [params, setParams] = useSearchParams();
   const [catFix,    setCatFix]    = useState<any[]|null>(null);   // review: spares whose category is not in the list
   const [catBusy,   setCatBusy]   = useState(false);
   const [spares,       setSpares]       = useState<any[]>([]);
@@ -93,6 +97,13 @@ export default function SpareParts() {
   const importRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => { fetchSpares(); }, []);
+  // Deep links from Notifications → Team requests: ?low=1 (minimum stock reached), ?review=1 (category review)
+  useEffect(() => { if (params.get('low')) { setLowOnly(true); setActiveTab('inventory'); setPage(1); } }, [params]);
+  useEffect(() => {
+    if (!params.get('review') || loading || !isManager) return;
+    if (catPending.length) openCatFix();
+    const p = new URLSearchParams(params); p.delete('review'); setParams(p, { replace: true });
+  }, [params, loading]);
 
   async function fetchSpares() {
     setLoading(true);
@@ -105,7 +116,8 @@ export default function SpareParts() {
   }
 
   /* derived — zero-stock items are hidden everywhere */
-  const inStockSpares = showOut ? spares : spares.filter((s:any) => (s.currentStock || 0) > 0);
+  const inStockSpares = (showOut || lowOnly) ? spares : spares.filter((s:any) => (s.currentStock || 0) > 0);   // a spare at 0 that has a minimum stock still shows under "Below minimum"
+  const lowSpares = spares.filter(isLow);
   /* effectiveStore-based tab filtering:
      "Main Store" tab → Main Store items that are NOT OEM
      "Main Store - OEM Spare" tab → Main Store items whose PO contains "OEM"
@@ -126,6 +138,7 @@ export default function SpareParts() {
     if (catFilter  !== 'all' && s.category !== catFilter)  return false;
     if (areaFilter !== 'all' && s.area     !== areaFilter) return false;
     if (poFilter   !== 'all' && s.poNumber !== poFilter)   return false;
+    if (lowOnly && !isLow(s)) return false;
     return true;
   });
 
@@ -175,6 +188,7 @@ export default function SpareParts() {
       'Store':          s.storeName,
       'Unit':           s.unit,
       'Current Stock':  s.currentStock,
+      'Min Stock':      s.minStock || 0,
       'Unit Price (AED)': s.unitPrice,
       'Total Value (AED)':s.totalValue,
       'PO Number':      s.poNumber || '',
@@ -342,7 +356,14 @@ export default function SpareParts() {
         </div>
       </div>
 
-      {issued && (
+      {issued && issued.status === 'Pending approval' && (
+        <div data-issue-pending style={{ display:'flex', alignItems:'center', gap:10, padding:'10px 14px', borderRadius:10, background:'#FEFCE8', border:'1px solid #FDE68A', color:'#854D0E', fontSize:13, flexWrap:'wrap' }}>
+          <Hourglass size={16}/> <span><b>{issued.slipNo}</b> — {issued.quantity} {issued.unit} of {issued.itemName} for {issued.issuedToName} sent to the Manager / Deputy for approval. The stock is taken (and the cost counted) once it is approved.</span>
+          <button onClick={()=>navigate(`/spare-consumption?q=${encodeURIComponent(issued.slipNo)}`)} style={{ marginLeft:'auto', padding:'5px 12px', background:'white', border:'1px solid #FDE68A', borderRadius:7, color:'#854D0E', fontSize:12, cursor:'pointer', fontWeight:600 }}>View slip</button>
+          <button onClick={()=>setIssued(null)} style={{ background:'none', border:'none', cursor:'pointer', color:'#854D0E' }}><X size={15}/></button>
+        </div>
+      )}
+      {issued && issued.status !== 'Pending approval' && (
         <div style={{ display:'flex', alignItems:'center', gap:10, padding:'10px 14px', borderRadius:10, background:'#F0FDF4', border:'1px solid #86EFAC', color:'#15803D', fontSize:13 }}>
           <Check size={16}/> <span><b>{issued.slipNo}</b> — {issued.quantity} {issued.unit} of {issued.itemName} issued to {issued.issuedToName}. Stock now {issued.stockAfter}. Recorded in Spare Consumption.</span>
           <button onClick={()=>printIssueSlip(issued)} style={{ marginLeft:'auto', display:'flex', alignItems:'center', gap:5, padding:'5px 12px', background:'white', border:'1px solid #86EFAC', borderRadius:7, color:'#15803D', fontSize:12, cursor:'pointer', fontWeight:600 }}><Printer size={13}/> Print slip</button>
@@ -358,12 +379,15 @@ export default function SpareParts() {
       )}
 
       {/* Overall KPI Cards */}
-      <div style={{ display:'grid', gridTemplateColumns:'repeat(2,1fr)', gap:12 }}>
+      <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))', gap:12 }}>
         {[
           { label:'Total Items',      value:overallKpi.total,            icon:<Package size={18}/>,    color:'#3B82F6', bg:'#EFF6FF', brd:'#BFDBFE' },
           { label:'Total Stock Value',value:fmtAED(overallKpi.stockValue), icon:<DollarSign size={18}/>, color:'#22C55E', bg:'#F0FDF4', brd:'#BBF7D0' },
-        ].map(c=>(
-          <div key={c.label} style={{ background:c.bg, border:`1px solid ${c.brd}`, borderRadius:12, padding:'14px 18px', display:'flex', alignItems:'center', gap:12 }}>
+          { label:lowOnly ? 'Below minimum stock · showing only these (click to show all)' : 'Below minimum stock — click to list', value:lowSpares.length, icon:<TrendingDown size={18}/>,
+            color:lowSpares.length ? '#DC2626' : '#64748B', bg:lowSpares.length ? '#FEF2F2' : '#F8FAFC', brd:lowOnly ? '#DC2626' : lowSpares.length ? '#FECACA' : '#E2E8F0',
+            onClick:()=>{ setLowOnly(v=>!v); setActiveTab('inventory'); setPage(1); }, id:'low' },
+        ].map((c:any)=>(
+          <div key={c.label} data-kpi={c.id} onClick={c.onClick} style={{ background:c.bg, border:`1px solid ${c.brd}`, borderRadius:12, padding:'14px 18px', display:'flex', alignItems:'center', gap:12, cursor:c.onClick?'pointer':'default' }}>
             <div style={{ width:36, height:36, borderRadius:8, background:c.color+'20', display:'flex', alignItems:'center', justifyContent:'center', color:c.color }}>{c.icon}</div>
             <div>
               <div style={{ fontSize:22, fontWeight:700, color:'#111827' }}>{c.value}</div>
@@ -494,12 +518,13 @@ export default function SpareParts() {
             {poNumbers.map(p=><option key={String(p)} value={String(p)}>{p==='all'?'All PO Numbers':String(p)}</option>)}
           </select>
           <label style={{ fontSize:12, color:'#475569', display:'flex', alignItems:'center', gap:4, whiteSpace:'nowrap' }}><input type="checkbox" checked={showOut} onChange={e=>{setShowOut(e.target.checked);setPage(1);}}/> Show out-of-stock</label>
+          <label style={{ fontSize:12, color:lowOnly?'#DC2626':'#475569', fontWeight:lowOnly?700:400, display:'flex', alignItems:'center', gap:4, whiteSpace:'nowrap' }}><input data-low-filter type="checkbox" checked={lowOnly} onChange={e=>{setLowOnly(e.target.checked);setPage(1);}}/> Below minimum stock ({lowSpares.length})</label>
           <span style={{ fontSize:12, color:'#64748b' }}>{filtered.length} item{filtered.length!==1?'s':''}</span>
         </div>
 
         {/* Table */}
         <div style={{ background:'white', borderRadius:12, border:'1px solid #E5E7EB', overflow:'auto' }}>
-          <table style={{ width:'100%', borderCollapse:'collapse', fontSize:12, minWidth:1080, tableLayout:'fixed' }}>
+          <table style={{ width:'100%', borderCollapse:'collapse', fontSize:12, minWidth:1160, tableLayout:'fixed' }}>
             <colgroup>
               <col style={{ width:88 }} /* Spare Code */ />
               <col style={{ width:'28%' }} /* Item Name */ />
@@ -508,6 +533,7 @@ export default function SpareParts() {
               <col style={{ width:70 }} /* Store */ />
               <col style={{ width:50 }} /* Unit */ />
               <col style={{ width:88 }} /* Current Stock */ />
+              <col style={{ width:80 }} /* Min Stock */ />
               <col style={{ width:72 }} /* Unit Price */ />
               <col style={{ width:82 }} /* Total Value */ />
               <col style={{ width:118 }} /* PO Number */ />
@@ -523,6 +549,7 @@ export default function SpareParts() {
                   {key:'storeName',    label:'Store',         align:'left'},
                   {key:'unit',         label:'Unit',          align:'left'},
                   {key:'currentStock', label:'Current Stock', align:'center'},
+                  {key:'minStock',     label:'Min Stock',     align:'center'},
                   {key:'unitPrice',    label:'Unit Price',    align:'center'},
                   {key:'totalValue',   label:'Total Value',   align:'right'},
                   {key:'poNumber',     label:'PO Number',     align:'left'},
@@ -539,11 +566,11 @@ export default function SpareParts() {
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={11} style={{ padding:40, textAlign:'center', color:'#94a3b8' }}>Loading inventory...</td></tr>
+                <tr><td colSpan={12} style={{ padding:40, textAlign:'center', color:'#94a3b8' }}>Loading inventory...</td></tr>
               ) : pageItems.length === 0 ? (
-                <tr><td colSpan={11} style={{ padding:40, textAlign:'center', color:'#94a3b8' }}>No items found</td></tr>
+                <tr><td colSpan={12} style={{ padding:40, textAlign:'center', color:'#94a3b8' }}>No items found</td></tr>
               ) : pageItems.map((s:any, i:number)=>(
-                <tr key={s._id} style={{ borderBottom:'1px solid #F3F4F6', background:i%2===0?'white':'#FAFAFA' }}>
+                <tr key={s._id} data-spare={s.spareCode} data-low={isLow(s)?'1':undefined} style={{ borderBottom:'1px solid #F3F4F6', background:isLow(s)?'#FEF2F2':i%2===0?'white':'#FAFAFA' }}>
                   <td style={{ padding:'9px 12px', color:'#3B82F6', fontFamily:'monospace', fontWeight:600, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{s.spareCode}</td>
                   <td style={{ padding:'9px 12px', color:'#111827', fontWeight:500, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{s.itemName}</td>
                   <td style={{ padding:'9px 12px', overflow:'hidden' }}><span style={{ padding:'2px 7px', background:'#F1F5F9', borderRadius:20, color:'#374151', fontSize:10 }}>{s.category}</span></td>
@@ -557,6 +584,12 @@ export default function SpareParts() {
                   <td style={{ padding:'9px 12px', textAlign:'center' }}>
                     <span style={{ fontWeight:700, fontSize:14, color:(s.currentStock||0) > 0 ? '#22C55E' : '#DC2626' }}>{s.currentStock||0}</span>
                     {(s.issuedQty||0) > 0 && <div style={{ fontSize:9, color:'#94A3B8' }}>{s.issuedQty} issued</div>}
+                  </td>
+                  <td data-min style={{ padding:'9px 8px', textAlign:'center' }}>
+                    {Number(s.minStock) > 0 ? <>
+                      <span style={{ fontWeight:700, fontSize:13, color:isLow(s)?'#DC2626':'#475569' }}>{s.minStock}</span>
+                      {isLow(s) && <div style={{ display:'inline-flex', alignItems:'center', gap:2, marginTop:2, padding:'1px 6px', borderRadius:10, background:'#DC2626', color:'#fff', fontSize:9, fontWeight:800, whiteSpace:'nowrap' }}><TrendingDown size={9}/> {(Number(s.currentStock)||0) <= 0 ? 'OUT' : 'RE-ORDER'}</div>}
+                    </> : <span style={{ color:'#CBD5E1' }}>—</span>}
                   </td>
                   <td style={{ padding:'9px 12px', textAlign:'center', color:'#374151' }}>AED {fmt(s.unitPrice)}</td>
                   <td style={{ padding:'9px 12px', textAlign:'right', color:'#22C55E', fontWeight:600 }}>AED {fmt(s.totalValue)}</td>
@@ -763,6 +796,7 @@ function IssueModal({ item, user, onIssue, onClose }: any) {
   const stock = item.currentStock || 0;
   const [f, setF] = useState<any>({ quantity: stock === 1 ? '1' : '', issuedToEmpId: me?.empId || '', issuedToName: me?.name || '', area: SPARE_USE_AREAS.includes(item.area) ? item.area : '', equipment: '', purpose: '', jobRef: '', issueDate: today, remarks: '' });
   const [busy, setBusy] = useState(false);
+  const needsOk = !['manager','deputy_manager'].includes(user?.role);   // engineer's slip waits for the Manager / Deputy
   const qty = Number(f.quantity) || 0;
   const set = (k: string, v: any) => setF((x:any) => ({ ...x, [k]: v }));
   async function submit() {
@@ -804,8 +838,9 @@ function IssueModal({ item, user, onIssue, onClose }: any) {
           <div style={{ gridColumn:'1/-1' }}><label style={ls}>Remarks</label><input value={f.remarks} onChange={e=>set('remarks',e.target.value)} placeholder="e.g. old contactor burnt, replaced" style={fs}/></div>
         </div>
         <div style={{ padding:'14px 22px', borderTop:'1px solid #E5E7EB', display:'flex', justifyContent:'flex-end', gap:8 }}>
+          {needsOk && <span style={{ marginRight:'auto', fontSize:11, color:'#A16207', alignSelf:'center' }}>Goes to the Manager / Deputy for approval; the stock is taken once approved.</span>}
           <button onClick={onClose} disabled={busy} style={{ padding:'8px 16px', border:'1px solid #E2E8F0', borderRadius:8, background:'white', fontSize:12, cursor:'pointer' }}>Cancel</button>
-          <button onClick={submit} disabled={busy} style={{ padding:'8px 18px', border:'none', borderRadius:8, background:'linear-gradient(135deg,#F97316,#EA580C)', color:'white', fontSize:12, fontWeight:700, cursor:'pointer' }}>{busy ? 'Issuing…' : `Issue ${qty || ''} ${item.unit}`}</button>
+          <button onClick={submit} disabled={busy} style={{ padding:'8px 18px', border:'none', borderRadius:8, background:'linear-gradient(135deg,#F97316,#EA580C)', color:'white', fontSize:12, fontWeight:700, cursor:'pointer' }}>{busy ? 'Sending…' : needsOk ? `Send for approval (${qty || ''} ${item.unit})` : `Issue ${qty || ''} ${item.unit}`}</button>
         </div>
       </div>
     </div>
@@ -889,6 +924,10 @@ function AddEditModal({ item, onSave, onClose }: any) {
             <div>
               <label style={labelStyle}>Current Stock</label>
               <input type="number" min="0" value={form.currentStock||0} onChange={e=>set('currentStock',Number(e.target.value))} style={fieldStyle}/>
+            </div>
+            <div>
+              <label style={labelStyle}>Minimum Stock <span style={{color:'#94A3B8',fontSize:10}}>(re-order level · 0 = no alert)</span></label>
+              <input data-min-input type="number" min="0" value={form.minStock||0} onChange={e=>set('minStock',Math.max(0,Number(e.target.value)||0))} style={fieldStyle}/>
             </div>
             <div>
               <label style={labelStyle}>Unit Price (AED)</label>

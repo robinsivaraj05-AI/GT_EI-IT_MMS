@@ -99,7 +99,7 @@ const ENGINEER_WRITE_PREFIXES = [
   '/hv/readings',          // HV load card: enter readings (layout is manager-only in the route)
   '/lv/readings',          // LV load card: enter readings (layout is manager-only in the route)
   '/spare-parts',          // Spare inventory: add / edit (delete is manager-only in the route)
-  '/spare-issues',         // Spare issue slips / consumption, returns
+  '/spare-issues',         // Spare issue slips / consumption, returns (an engineer's slip waits for Manager / Deputy approval in the route)
   '/signature',            // e-Signature: own signature image + signing log (any login)
   '/handovers',            // shift handover: any engineer hands over / accepts (the route checks who may do what)
   '/notifications',        // own notifications: read / acknowledge (sending, reminding is manager-only in the route)

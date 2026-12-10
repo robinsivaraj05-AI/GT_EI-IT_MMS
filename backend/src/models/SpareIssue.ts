@@ -31,7 +31,12 @@ const SpareIssueSchema = new Schema({
   remarks:       { type: String, default: '' },
   stockBefore:   { type: Number, default: 0 },
   stockAfter:    { type: Number, default: 0 },
-  status:        { type: String, enum: ['Issued', 'Partly returned', 'Returned', 'Cancelled'], default: 'Issued' },
+  // An engineer's slip waits for the Manager / Deputy ('Pending approval'); stock moves only when it is approved.
+  status:        { type: String, enum: ['Pending approval', 'Issued', 'Partly returned', 'Returned', 'Cancelled', 'Rejected'], default: 'Issued' },
+  approvedBy:    { type: String, default: '' },
+  approvedAt:    { type: Date },
+  rejectedBy:    { type: String, default: '' },
+  rejectReason:  { type: String, default: '' },
   issuedBy:      { type: String, default: '' },          // login that made the slip
   issuedById:    { type: String, default: '' },
   returns:       { type: [ReturnSchema], default: [] },
