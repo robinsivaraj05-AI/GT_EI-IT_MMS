@@ -2,6 +2,8 @@ import { Router } from 'express';
 import SparePart from '../models/SparePart';
 import PurchaseRFQ from '../models/PurchaseRFQ';
 import { nextRfqNo } from '../services/rfqNo';
+import SpareIssue from '../models/SpareIssue';
+import { SPARE_CAT_CODES, STANDARD_CODE } from '../config/spareCategories';
 
 const router = Router();
 
@@ -25,6 +27,7 @@ router.get('/', async (req, res) => {
     if (search) {
       filter.$or = [
         { spareCode: { $regex: search, $options: 'i' } },
+        { oldCodes:  { $regex: search, $options: 'i' } },
         { itemName:  { $regex: search, $options: 'i' } },
         { category:  { $regex: search, $options: 'i' } },
         { supplier:  { $regex: search, $options: 'i' } },
@@ -72,6 +75,45 @@ router.post('/rfq', async (req, res) => {
     const o = rfq.toObject ? rfq.toObject() : rfq;
     res.status(201).json({ rfq: { ...o, id: String(o._id) }, spares: (await lean(SparePart.find({ _id: { $in: ids } }))).filter((s: any) => ids.includes(String(s._id))) });
   } catch (err: any) { res.status(400).json({ message: err.message }); }
+});
+
+// POST /recode — convert old spare codes to the standard GT-<ELE|INST>-<cat>-<00001> (Manager / Deputy).
+// Body: { changes: [{ id, discipline: 'ELE' | 'INST' }] } in the order to number them.
+// The server gives the numbers: next free number per discipline + category, continuing after codes already in use.
+// The old code is kept in oldCodes (searchable) and issue slips of the spare get the new code.
+router.post('/recode', async (req, res) => {
+  try {
+    if (!isManager(req)) return res.status(403).json({ message: 'Only the Manager or Deputy Manager can convert spare codes' });
+    const changes: any[] = Array.isArray(req.body?.changes) ? req.body.changes : [];
+    if (!changes.length) return res.status(400).json({ message: 'Nothing to convert' });
+    if (changes.length > 5000) return res.status(400).json({ message: 'Too many at once' });
+    const all: any[] = await lean(SparePart.find({}));
+    const byId = new Map(all.map(s => [String(s._id), s]));
+    const max = new Map<string, number>();   // prefix → highest number in use
+    for (const s of all) { const m = String(s.spareCode || '').match(STANDARD_CODE); if (m) { const p = `GT-${m[1]}-${m[2]}-`; max.set(p, Math.max(max.get(p) || 0, parseInt(m[3], 10))); } }
+    const problems: string[] = [], plan: { s: any; code: string; disc: string }[] = [], seen = new Set<string>();
+    for (const c of changes) {
+      const s = byId.get(String(c?.id || ''));
+      if (!s || seen.has(String(s._id))) continue;
+      seen.add(String(s._id));
+      const disc = ['ELE', 'INST'].includes(c?.discipline) ? c.discipline : '';
+      const cat = SPARE_CAT_CODES[String(s.category || '')];
+      if (!disc) { problems.push(`${s.spareCode}: choose Electrical or Instrumentation`); continue; }
+      if (!cat) { problems.push(`${s.spareCode}: category "${s.category || ''}" is not a standard category — review the category first`); continue; }
+      if (STANDARD_CODE.test(String(s.spareCode || ''))) continue;   // already standard
+      const p = `GT-${disc}-${cat}-`; const n = (max.get(p) || 0) + 1; max.set(p, n);
+      plan.push({ s, code: p + String(n).padStart(5, '0'), disc });
+    }
+    if (problems.length) return res.status(400).json({ message: problems.slice(0, 5).join('; ') + (problems.length > 5 ? ` … (+${problems.length - 5} more)` : '') });
+    const by = who(req), done: any[] = [];
+    for (const { s, code, disc } of plan) {
+      await SparePart.findByIdAndUpdate(s._id, { $set: { spareCode: code, discipline: disc }, $push: { oldCodes: s.spareCode } });
+      await SpareIssue.updateMany({ spareId: String(s._id) }, { $set: { spareCode: code } });
+      done.push({ id: String(s._id), from: s.spareCode, to: code });
+    }
+    console.log(`spare codes converted by ${by}: ${done.length}`);
+    res.json({ updated: done.length, changes: done });
+  } catch (err: any) { res.status(400).json({ message: err?.code === 11000 ? 'A new code is already used — refresh and try again' : err.message }); }
 });
 
 // POST /:id/receive — more stock of the same spare arrived (purchase): adds to the stock with the same spare code.
@@ -149,7 +191,7 @@ router.put('/:id', async (req, res) => {
   try {
     const existing = await SparePart.findById(req.params.id);
     if (!existing) return res.status(404).json({ message: 'Not found' });
-    for (const k of ['receipts', 'rfqId', 'rfqNo', 'rfqAt']) delete req.body?.[k];   // kept by receive / RFQ, not by the edit form
+    for (const k of ['receipts', 'rfqId', 'rfqNo', 'rfqAt', 'oldCodes']) delete req.body?.[k];   // kept by receive / RFQ, not by the edit form
     const { currentStock, totalValue } = calcStocks(req.body, existing);
     const updated = await SparePart.findByIdAndUpdate(
       req.params.id,
