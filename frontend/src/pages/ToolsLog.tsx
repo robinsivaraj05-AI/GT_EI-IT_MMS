@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { useEmployees } from '../context/EmployeeContext';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { TOOL_STORE_PLACES as STORE_PLACES, SHIFTS, type Tool } from '../config/tools';
+import { printReport } from '../utils/reportSignature';
 
 // Tools digital log: who has which tool, when it is due back, and the return inspection
 // (received by, inspected by, condition, where it is kept now). Tools come from the Tools Master.
@@ -217,7 +218,7 @@ export default function ToolsLog() {
         ${row('Inspected by', back ? l.inspectedByName : '')}${row('Condition / qty returned', back ? `${l.conditionIn} · ${l.quantityReturned} of ${l.quantity}` : '')}${row('Remarks', back ? l.inspectionRemarks : '')}${row('Kept at', back ? l.storageLocation : '')}</table>
       <div class="sig"><div>Given by</div><div>Received by (taker)</div><div>Returned — received by</div><div>Inspected by</div></div>
       <script>window.onload=()=>setTimeout(()=>window.print(),300)</script></body></html>`;
-    const w = window.open('', '_blank'); if (!w) return; w.document.write(html); w.document.close();
+    printReport(html);
   };
 
   const exportXlsx = () => {

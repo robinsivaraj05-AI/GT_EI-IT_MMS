@@ -121,6 +121,7 @@ export async function exportGatePassPDF(g: GatePassData, o: GatePassOptions) {
   });
 
   const name = `GatePass_${g.gatePassNo || g.srNo}${sigs.some(Boolean) ? '_signed' : ''}.pdf`;
+  (pdf as any).__noSignAsk = true;   // a gate pass carries the signatures of its own approval steps
   pdf.save(name);
   return name;
 }

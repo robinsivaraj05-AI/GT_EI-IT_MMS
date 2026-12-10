@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext';
 import { useEmployees } from '../context/EmployeeContext';
 import { TOOL_STORE_PLACES, type Tool } from '../config/tools';
 import { byHierarchy } from '../utils/designationRank';
+import { printReport } from '../utils/reportSignature';
 
 // Tool custody: which tools each employee holds (permanent shift kit + temporary issues),
 // damage / replacement slips (approved by Manager / Deputy) and clearance when an employee resigns or leaves.
@@ -68,7 +69,7 @@ function printDoc(title: string, body: string) {
     .sec{font-weight:bold;margin:14px 0 6px;color:#1e3a8a} .note{font-size:10pt;color:#333;margin:8px 0}
   </style></head><body><img src="${window.location.origin}/logo.svg" style="height:40px" onerror="this.style.display='none'"/>${body}
   <script>window.onload=()=>setTimeout(()=>window.print(),300)</script></body></html>`;
-  const w = window.open('', '_blank'); if (!w) return; w.document.write(html); w.document.close();
+  printReport(html, title);
 }
 
 export default function ToolCustody() {

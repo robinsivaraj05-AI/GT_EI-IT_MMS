@@ -218,11 +218,16 @@ export default function OutsourceReport() {
           r.costType === 'package' ? '' : w.rate,
           w.cost,
           i === 0 ? r.totalCost : '',
+          i === 0 ? (r.workDescription || '') : '',
+          i === 0 ? (r.supervisorName || '') : '',
+          i === 0 ? (r.approvedBy || '') : '',
+          i === 0 ? (r.completionStatus || '') : '',
+          i === 0 ? (r.remarks || '') : '',
         ]);
       });
     });
     xlsx.utils.book_append_sheet(wb, xlsx.utils.aoa_to_sheet([
-      ['Date','Contract','Contractor','PO No.','Work Type','Worker Name','Age','Designation','Hrs/Day','OT Hrs','Cost Type','Rate/Day','Worker Cost (AED)','Entry Total (AED)'],
+      ['Date','Contract','Contractor','PO No.','Work Type','Worker Name','Age','Designation','Hrs/Day','OT Hrs','Cost Type','Rate/Day','Worker Cost (AED)','Entry Total (AED)','Work Description','Supervisor','Approved By','Status','Remarks'],
       ...detailRows,
     ]), 'Work Details');
 
@@ -334,7 +339,7 @@ export default function OutsourceReport() {
     drawHeader('DETAILED WORK RECORDS', `${contractLabel} — ${label}`);
 
     // Build detail rows (each worker on its own row)
-    const detailBody: (string|number)[][] = [];
+    const detailBody: any[][] = [];
     rows.forEach(r => {
       const workers = expandWorkers(r);
       workers.forEach((w, i) => {
@@ -352,6 +357,14 @@ export default function OutsourceReport() {
           i === 0 ? r.completionStatus : '',
         ]);
       });
+      // work description / supervisor / approved by / remarks of the entry, on one full-width line under its workers
+      const note = [
+        r.workDescription && `Work: ${r.workDescription}`,
+        r.supervisorName && `Supervisor: ${r.supervisorName}`,
+        r.approvedBy && `Approved by: ${r.approvedBy}`,
+        r.remarks && `Remarks: ${r.remarks}`,
+      ].filter(Boolean).join('    |    ');
+      if (note) detailBody.push([{ content: note, colSpan: 11, styles: { fontSize: 7, textColor: [71, 85, 105], fillColor: [240, 253, 250], fontStyle: 'italic' } } as any]);
     });
 
     autoTable(doc, {
@@ -376,7 +389,7 @@ export default function OutsourceReport() {
     }
 
     const filename = `Outsource_${contractLabel.replace(/[^a-zA-Z0-9]/g,'_')}_${label.replace(/\s+/g,'_')}.pdf`;
-    doc.save(filename);
+    await doc.save(filename);   // waits for the with / without signature choice
     toast.success('PDF saved — ready to send to Finance');
   };
 
@@ -646,6 +659,8 @@ export default function OutsourceReport() {
                                 </tbody>
                               </table>
                               {r.workDescription && <div style={{ marginTop:8, fontSize:11, color:'#64748b' }}><strong>Work:</strong> {r.workDescription}</div>}
+                              {(r.supervisorName || r.approvedBy) && <div style={{ marginTop:4, fontSize:11, color:'#64748b' }}>{r.supervisorName && <><strong>Supervisor:</strong> {r.supervisorName}&nbsp;&nbsp;</>}{r.approvedBy && <><strong>Approved by:</strong> {r.approvedBy}</>}</div>}
+                              {r.remarks && <div data-remarks style={{ marginTop:4, fontSize:11, color:'#334155' }}><strong>Remarks:</strong> {r.remarks}</div>}
                               {/* OT Details block */}
                               {(r as any).otStartTime && (
                                 <div style={{ marginTop:10, background:'#fef3c7', border:'1px solid #fde68a', borderRadius:8, padding:'10px 14px' }}>

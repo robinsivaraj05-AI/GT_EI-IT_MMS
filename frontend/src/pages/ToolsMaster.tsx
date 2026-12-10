@@ -6,6 +6,7 @@ import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { useEmployees } from '../context/EmployeeContext';
 import { TOOL_CATEGORIES, TOOL_STORE_PLACES, TOOL_CONDITIONS, TOOL_UNITS, lifeOf, type Tool } from '../config/tools';
+import { printReport } from '../utils/reportSignature';
 
 // Tools Master: every tool the department owns (serial no., model, purchase date, calibration, cost),
 // with a monthly audit. The Tools Log issues tools from this list.
@@ -424,7 +425,7 @@ export default function ToolsMaster() {
       <h2>E&amp;I Tools — Monthly Audit, ${fmtMonth(month)}</h2><div style="color:#555;margin-bottom:10px">${shown.length} tools · ${done} checked · audit date ${fmtD(session?.auditDate || auditDate)} · audited by ${esc(session?.auditor || auditor.name || '')}${session ? ' · SAVED' : ''} · printed ${fmtD(todayIso())}</div>
       <table><thead><tr><th>Sl.</th><th>Code</th><th>Description</th><th>Make / Model</th><th>Serial no.</th><th>Qty in store</th><th>Kept at</th><th>With</th><th style="width:80px">Audit</th><th style="width:150px">Remarks</th></tr></thead><tbody>${rows}</tbody></table>
       <div class="sig"><div>Audited by</div><div>Verified by</div><div>Manager</div></div><script>window.onload=()=>setTimeout(()=>window.print(),300)</script></body></html>`;
-    const w = window.open('', '_blank'); if (!w) return; w.document.write(html); w.document.close();
+    printReport(html);
   };
 
   // ── styles ──

@@ -11,6 +11,7 @@ import { PPE_CATEGORIES, PPE_UNITS, PROJECT_PER, SIZE_TYPES, monthLabel, monthsB
 import { buildPpePdf, ppeFileName } from '../utils/ppePDF';
 import PpeReport from '../components/ppe/PpeReport';
 import { PpeStoreTab, ReceiveModal, IssueModal, type IssuePreset, AdjustModal, RequestRecordModal, balancesOf, canReceive, receivedSummary, requestProgress } from '../components/ppe/PpeStore';
+import { printReport } from '../utils/reportSignature';
 
 // Safety → PPE Requests: PPE master list for E&I, monthly PPE per employee, project PPE (manpower × duration),
 // PDF + e-mail to the Safety team.
@@ -292,14 +293,12 @@ export default function PpeRequests() {
   const delIndiv = (r: PpeIndividual) => window.confirm(`Delete ${r.reqNo}?`) && call(async () => { await apiFetch(`/api/ppe/individual/${r.id}`, { method: 'DELETE' }); setIndiv(x => x.filter(y => y.id !== r.id)); });
   const esc = (v: any) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[c]);
   const printIssue = (r: PpeIndividual) => {
-    const w = window.open('', '_blank'); if (!w) return;
-    w.document.write(`<html><head><title>${esc(r.reqNo)}</title><style>body{font-family:Arial,sans-serif;font-size:11pt;margin:24px}table{width:100%;border-collapse:collapse;margin:10px 0}th,td{border:1px solid #999;padding:6px 8px;text-align:left}th{background:#f1f5f9}.sig{display:flex;gap:16px;margin-top:44px}.sig div{flex:1;border-top:1px solid #333;padding-top:4px;text-align:center;font-size:10pt}</style></head><body>
+    printReport(`<html><head><title>${esc(r.reqNo)}</title><style>body{font-family:Arial,sans-serif;font-size:11pt;margin:24px}table{width:100%;border-collapse:collapse;margin:10px 0}th,td{border:1px solid #999;padding:6px 8px;text-align:left}th{background:#f1f5f9}.sig{display:flex;gap:16px;margin-top:44px}.sig div{flex:1;border-top:1px solid #333;padding-top:4px;text-align:center;font-size:10pt}</style></head><body>
       <img src="${window.location.origin}/logo.svg" style="height:40px" onerror="this.style.display='none'"/><h2>PPE Issue Slip — ${esc(r.reqNo)}</h2>
       <table><tr><th>Issued to</th><td>${esc(r.empName)}${r.empId && r.empId !== GENERAL_ID ? ` (${esc(r.empId)})` : ''} · ${esc(r.designation)}</td></tr><tr><th>Use</th><td>${esc(r.useType)} use — ${esc(r.reason)}${r.details ? `: ${esc(r.details)}` : ''}</td></tr>
       <tr><th>Approved by</th><td>${esc(nameOnly(r.decidedBy))}</td></tr><tr><th>Handed over</th><td>${esc(fmtD(r.handedOverAt))} by ${esc(r.handedOverBy)} to ${esc(r.receivedBy)}</td></tr></table>
       <table><tr><th>#</th><th>PPE item</th><th>Size</th><th>Qty</th></tr>${r.items.filter(i => i.qty > 0).map((i, n) => `<tr><td>${n + 1}</td><td>${esc(i.name)}${i.special ? ' (special)' : ''}</td><td>${esc(i.size)}</td><td>${i.qty} ${esc(i.unit)}</td></tr>`).join('')}</table>
-      <div class="sig"><div>Received by</div><div>Handed over by</div><div>Manager</div></div><script>window.onload=()=>setTimeout(()=>window.print(),300)</script></body></html>`);
-    w.document.close();
+      <div class="sig"><div>Received by</div><div>Handed over by</div><div>Manager</div></div><script>window.onload=()=>setTimeout(()=>window.print(),300)</script></body></html>`, `PPE issue slip ${r.reqNo}`);
   };
 
   // ── styles ──
