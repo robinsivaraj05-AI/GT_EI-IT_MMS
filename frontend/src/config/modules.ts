@@ -18,7 +18,7 @@ export const MODULES: ModuleDef[] = [
   { key: 'material',   label: 'Material Request',                       group: 'Maintenance', api: ['/material-requests'],                       pages: ['/material-requests'] },
   { key: 'tools',      label: 'Tools (log, master, custody)',           group: 'Maintenance', api: ['/tools', '/tool-loans', '/tool-damage', '/tool-clearance', '/tool-self-audits'], pages: ['/tools-log', '/tools-master', '/tool-custody'] },
   { key: 'assets',     label: 'Assets (assets, master data, calibration, AMC, breakdowns)', group: 'Assets', api: ['/assets', '/machines', '/calibration', '/amc', '/breakdowns'], pages: ['/assets', '/machines', '/calibration', '/amc', '/breakdowns', '/pm', '/work-orders', '/predictive'] },
-  { key: 'spares',     label: 'Spare Parts',                            group: 'Assets',      api: ['/spare-parts', '/spare-issues'],            pages: ['/spare-parts', '/spare-consumption'] },
+  { key: 'spares',     label: 'Spare Parts',                            group: 'Assets',      api: ['/spare-parts', '/spare-issues'],            pages: ['/spare-parts', '/spare-consumption', '/spare-requests'] },
   { key: 'loadcard',   label: 'E&I Load Card (HV, LV, BOM, energy)',    group: 'Engineering', api: ['/hv', '/lv'],                               pages: ['/energy', '/utility'] },
   { key: 'projects',   label: 'Projects',                               group: 'Engineering', api: ['/projects'],                                pages: ['/projects'] },
   { key: 'safety',     label: 'Safety & PPE',                           group: 'Safety',      api: ['/ppe'],                                     pages: ['/safety', '/shutdown'] },

@@ -18,7 +18,7 @@ const ENGINEER_PAGES = [
   '/tools-log',                                                   // Tools log: issue / return / inspect tools
   '/tools-master',                                                // Tools master list + monthly audit
   '/tool-custody',                                                // Tool custody: holders, damage slips (approval / clearance manager-only)
-  '/spare-parts', '/spare-consumption',                           // Spare inventory (add / edit / issue) + consumption
+  '/spare-parts', '/spare-consumption', '/spare-requests',                           // Spare inventory (add / edit / issue) + consumption
   '/energy', '/energy/hv-load', '/energy/lv-load', '/energy/bom',                                          // HV load card: enter readings, failure study; layout is Manager / Deputy only
   '/safety/ppe',                                                  // PPE: raise own PPE request; monthly / project / approval are Manager / Deputy only
   '/attendance',                                                  // Employee attendance — view only

@@ -7,7 +7,7 @@ import {
   Cpu, FlaskConical, HardDrive, Activity, FileText, DollarSign,
   GraduationCap, Building, Gauge, Menu, X, Network, CalendarCheck,
   Briefcase, Truck, Fuel, ShoppingCart, Hammer, UserCheck, HardHat, KeyRound, ListTodo, Repeat,
-  PenTool,
+  PenTool, ClipboardCheck,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { apiFetch } from '../../utils/api';
@@ -57,6 +57,7 @@ const navItems: NavItem[] = [
     label: 'Spare Parts',  icon: <Package size={16} />,
     children: [
       { label: 'Spare Inventory',   path: '/spare-parts',       icon: <Package size={14} /> },
+      { label: 'Spare Requests',    path: '/spare-requests',    icon: <ClipboardCheck size={14} /> },
       { label: 'Spare Consumption', path: '/spare-consumption', icon: <TrendingUp size={14} /> },
     ],
   },

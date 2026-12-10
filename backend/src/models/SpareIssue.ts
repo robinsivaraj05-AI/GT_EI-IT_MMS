@@ -37,6 +37,9 @@ const SpareIssueSchema = new Schema({
   approvedAt:    { type: Date },
   rejectedBy:    { type: String, default: '' },
   rejectReason:  { type: String, default: '' },
+  rejectedAt:    { type: Date },
+  requested:     { type: Boolean, default: false },   // raised as a request (engineer) — tracked on Spare Requests
+  cancelledAt:   { type: Date },
   issuedBy:      { type: String, default: '' },          // login that made the slip
   issuedById:    { type: String, default: '' },
   returns:       { type: [ReturnSchema], default: [] },

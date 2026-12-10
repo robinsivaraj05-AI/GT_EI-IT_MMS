@@ -15,6 +15,7 @@ import BreakdownMaintenance from './pages/BreakdownMaintenance';
 import AssetManagement from './pages/AssetManagement';
 import SpareParts from './pages/SpareParts';
 import SpareConsumption from './pages/SpareConsumption';
+import SpareRequests from './pages/SpareRequests';
 import WorkOrders from './pages/WorkOrders';
 import Projects from './pages/Projects';
 import AreaLoadCard from './pages/AreaLoadCard';
@@ -114,6 +115,7 @@ export default function App() {
             {/* Spare Parts */}
             <Route path="/spare-parts" element={<SpareParts />} />
             <Route path="/spare-consumption" element={<SpareConsumption />} />
+            <Route path="/spare-requests" element={<SpareRequests />} />
             {/* Energy */}
             <Route path="/energy" element={<AreaLoadCard key="load" mode="load" />} />
             <Route path="/energy/consumption" element={<AreaLoadCard key="cost" mode="cost" />} />

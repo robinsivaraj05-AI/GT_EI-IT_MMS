@@ -26,7 +26,7 @@ async function tellRequester(req: Request, iss: any, title: string, body: string
   if (!iss.issuedById || iss.issuedById === uid(req)) return;
   try {
     await (Notification as any).create({ toUserId: iss.issuedById, toName: String(iss.issuedBy || '').replace(/\s*\([^)]*\)\s*$/, ''), kind: 'info', title, body,
-      link: `/spare-consumption?q=${encodeURIComponent(iss.slipNo)}`, refType: 'spare-issue', refId: String(iss._id), priority: 'Normal', requireAck: false, sentAt: new Date(), ...actor(req) });
+      link: `/spare-requests?q=${encodeURIComponent(iss.slipNo)}`, refType: 'spare-issue', refId: String(iss._id), priority: 'Normal', requireAck: false, sentAt: new Date(), ...actor(req) });
   } catch (e: any) { console.error('spare notify:', e?.message); }
 }
 
@@ -75,7 +75,7 @@ router.post('/', async (req, res) => {
     issueDate, issuedToName: String(b.issuedToName).trim(), issuedToEmpId: String(b.issuedToEmpId || ''), area: String(b.area || ''),
     equipment: String(b.equipment || '').trim(), purpose: String(b.purpose || '').trim(), jobRef: String(b.jobRef || '').trim(), remarks: String(b.remarks || '').trim(),
     stockBefore: stock, stockAfter: needsApproval ? stock - qty : stockAfter, issuedBy: who(req), issuedById: uid(req),
-    status: needsApproval ? PENDING : 'Issued', ...(needsApproval ? {} : { approvedBy: who(req), approvedAt: new Date() }),
+    status: needsApproval ? PENDING : 'Issued', requested: needsApproval, ...(needsApproval ? {} : { approvedBy: who(req), approvedAt: new Date() }),
   });
   res.status(201).json(out(doc));
 });
@@ -113,7 +113,7 @@ router.post('/:id/cancel', async (req, res) => {
   const open = iss.quantity - (iss.returnedQty || 0);
   const spare: any = await SparePart.findById(iss.spareId).lean();
   if (spare && open > 0) await moveStock(spare, open);
-  const doc = await SpareIssue.findByIdAndUpdate(req.params.id, { $set: { status: 'Cancelled', cancelledBy: who(req), cancelReason: reason } }, { new: true });
+  const doc = await SpareIssue.findByIdAndUpdate(req.params.id, { $set: { status: 'Cancelled', cancelledBy: who(req), cancelReason: reason, cancelledAt: new Date() } }, { new: true });
   res.json(out(doc));
 });
 
@@ -142,7 +142,7 @@ router.post('/:id/reject', async (req, res) => {
   if (iss.status !== PENDING) return res.status(400).json({ message: `This slip is already ${String(iss.status).toLowerCase()}` });
   const reason = String(req.body?.reason || '').trim();
   if (!reason) return res.status(400).json({ message: 'Give the reason for rejecting' });
-  const doc = await SpareIssue.findByIdAndUpdate(req.params.id, { $set: { status: 'Rejected', rejectedBy: who(req), rejectReason: reason } }, { new: true });
+  const doc = await SpareIssue.findByIdAndUpdate(req.params.id, { $set: { status: 'Rejected', rejectedBy: who(req), rejectReason: reason, rejectedAt: new Date() } }, { new: true });
   await tellRequester(req, iss, `Spare issue rejected — ${iss.slipNo}`, `${iss.quantity} ${iss.unit} ${iss.itemName}: ${reason}`);
   res.json(out(doc));
 });
@@ -153,7 +153,7 @@ router.post('/:id/withdraw', async (req, res) => {
   if (!iss) return res.status(404).json({ message: 'Issue slip not found' });
   if (iss.status !== PENDING) return res.status(400).json({ message: 'Only a slip waiting for approval can be withdrawn' });
   if (iss.issuedById !== uid(req) && !isManager(req)) return res.status(403).json({ message: 'You can withdraw only your own slip' });
-  const doc = await SpareIssue.findByIdAndUpdate(req.params.id, { $set: { status: 'Cancelled', cancelledBy: who(req), cancelReason: 'Withdrawn before approval' } }, { new: true });
+  const doc = await SpareIssue.findByIdAndUpdate(req.params.id, { $set: { status: 'Cancelled', cancelledBy: who(req), cancelReason: 'Withdrawn before approval', cancelledAt: new Date() } }, { new: true });
   res.json(out(doc));
 });
 
