@@ -73,6 +73,7 @@ router.post('/', async (req, res) => {
     await part.save();
     res.status(201).json(part);
   } catch (err: any) {
+    if (err?.code === 11000) return res.status(400).json({ message: `Spare Code ${String(req.body?.spareCode || '').trim()} is already used — enter another code` });
     res.status(400).json({ message: err.message });
   }
 });
