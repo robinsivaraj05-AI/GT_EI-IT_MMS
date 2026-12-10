@@ -11,7 +11,10 @@ import { actor } from '../services/notify';
 const router = Router();
 const out = (d: any) => { const o = d?.toObject ? d.toObject() : d; return { ...o, id: String(o._id) }; };
 const who = (req: Request) => { const u = (req as any).user || {}; return u.name ? `${u.name} (${u.email})` : 'Unknown'; };
-const isManager = (req: Request) => ['manager', 'deputy_manager'].includes((req as any).user?.role);
+// The login's REAL role decides. A Super Admin "Edit" / "Delete" level on Spare Parts runs the request with
+// Deputy rights (user.baseRole keeps the real role) — that must not let an engineer skip or give the slip approval.
+const realRole = (req: Request) => (req as any).user?.baseRole || (req as any).user?.role;
+const isManager = (req: Request) => ['manager', 'deputy_manager'].includes(realRole(req));
 const today = () => new Date().toISOString().slice(0, 10);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const r2 = (n: number) => Math.round(n * 100) / 100;
