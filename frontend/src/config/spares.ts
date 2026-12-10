@@ -71,3 +71,20 @@ export function classifySpare(category: string, itemName: string): string {
   }
   return SPARE_OTHERS;
 }
+
+// Spare code format: GT-<discipline>-<category>-<5-digit number>, e.g. GT-ELE-CAB-00001.
+// The number runs per discipline + category and continues from the highest one already used.
+export const SPARE_DISCIPLINES: { key: string; label: string }[] = [{ key: 'ELE', label: 'Electrical' }, { key: 'INST', label: 'Instrumentation' }];
+export const SPARE_CAT_CODES: Record<string, string> = {
+  'CABLE': 'CAB', 'CONTACTOR': 'CON', 'CONTROLLER': 'CTL', 'DRIVE & STARTER': 'DRV', 'FUSE': 'FUS', 'HEATER': 'HTR', 'INDICATOR & LAMP': 'IND',
+  'ISOLATOR & OLR': 'ISO', 'IT': 'IT', 'MOTOR': 'MOT', 'PANEL COMPONENT': 'PNL', 'PLC': 'PLC', 'PNEUMATICS & VALVE': 'PNV', 'POWER SUPPLY': 'PSU',
+  'PUSH BUTTON & SWITCH': 'PBS', 'PYROMETER': 'PYR', 'RELAY': 'REL', 'SAFETY & SENSOR': 'SNS', 'THERMOCOUPLE': 'TC', [SPARE_OTHERS]: 'OTH',
+};
+export function nextSpareCode(spares: any[], discipline: string, category: string): string {
+  const cat = SPARE_CAT_CODES[category];
+  if (!discipline || !cat) return '';
+  const prefix = `GT-${discipline}-${cat}-`;
+  const re = new RegExp(`^${prefix.replace(/[-]/g, '\\-')}(\\d+)$`, 'i');
+  const max = Math.max(0, ...(spares || []).map(s => { const m = String(s?.spareCode || '').trim().match(re); return m ? parseInt(m[1], 10) : 0; }));
+  return prefix + String(max + 1).padStart(5, '0');
+}

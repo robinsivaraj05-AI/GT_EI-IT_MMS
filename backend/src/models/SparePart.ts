@@ -16,6 +16,7 @@ export interface ISparePart extends Document {
   poNumber: string;
   supplier: string;
   location: string;
+  discipline?: string;
   minStock: number;
   criticalLevel: number;
   isCritical: boolean;
@@ -38,6 +39,7 @@ const SparePartSchema = new Schema<ISparePart>({
   poNumber:      { type: String, default: '' },
   supplier:      { type: String, default: '' },
   location:      { type: String, default: '' },
+  discipline:    { type: String, default: '' },          // ELE / INST — part of the spare code GT-ELE-CAB-00001
   minStock:      { type: Number, default: 0 },
   criticalLevel: { type: Number, default: 0 },
   isCritical:    { type: Boolean, default: false },
