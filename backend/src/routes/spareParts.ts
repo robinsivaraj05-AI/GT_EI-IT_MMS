@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import SparePart from '../models/SparePart';
+import PurchaseRFQ from '../models/PurchaseRFQ';
+import { nextRfqNo } from '../services/rfqNo';
 
 const router = Router();
 
@@ -35,6 +37,70 @@ router.get('/', async (req, res) => {
   } catch (err) {
     res.status(500).json({ message: 'Server error', error: err });
   }
+});
+
+const isManager = (req: any) => ['manager', 'deputy_manager'].includes(req?.user?.role);
+const who = (req: any) => { const u = req?.user || {}; return u.name ? `${u.name} (${u.email})` : 'Unknown'; };
+const r2 = (n: number) => Math.round(n * 100) / 100;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const lean = async (q: any) => (typeof q?.lean === 'function' ? await q.lean() : await q);
+
+// POST /rfq — raise ONE RFQ for several spares that reached the minimum stock (Manager / Deputy).
+// Body: { ids: [spare ids], rfq: { subject, requiredBy, contactPerson, ..., items: [{ spareId, description, category, make, quantity, unit, criticalRemarks }] } }
+const RFQ_HEADER = ['subject', 'date', 'from', 'contactPerson', 'contactEmail', 'contactPhone', 'purposeOfRFQ', 'scopeOfWork', 'vendors', 'estimatedBudget', 'requiredBy', 'submissionDeadline', 'remarks'];
+router.post('/rfq', async (req, res) => {
+  try {
+    if (!isManager(req)) return res.status(403).json({ message: 'Only the Manager or Deputy Manager can raise an RFQ' });
+    const ids: string[] = [...new Set<string>((Array.isArray(req.body?.ids) ? req.body.ids : []).map(String))];
+    if (!ids.length) return res.status(400).json({ message: 'Select at least one spare' });
+    const spares: any[] = (await lean(SparePart.find({ _id: { $in: ids } }))).filter((s: any) => ids.includes(String(s._id)));
+    if (spares.length !== ids.length) return res.status(404).json({ message: 'Some spares were not found — refresh and try again' });
+    const done = spares.filter(s => s.rfqNo).map(s => `${s.spareCode} (${s.rfqNo})`);
+    if (done.length) return res.status(400).json({ message: `RFQ already raised for ${done.join(', ')}` });
+    const r = req.body?.rfq || {};
+    const header = Object.fromEntries(RFQ_HEADER.filter(k => r[k] !== undefined).map(k => [k, r[k]]));
+    if (!String(header.subject || '').trim()) return res.status(400).json({ message: 'RFQ subject is required' });
+    const items = (Array.isArray(r.items) ? r.items : []).map((it: any, i: number) => ({
+      slNo: i + 1, category: String(it.category || ''), description: String(it.description || '').trim(), make: String(it.make || ''),
+      quantity: Number(it.quantity) || 0, unit: String(it.unit || 'Nos'), criticalRemarks: String(it.criticalRemarks || ''),
+    }));
+    if (!items.length || items.some((it: any) => !it.description || !(it.quantity > 0))) return res.status(400).json({ message: 'Every RFQ line needs a description and quantity' });
+    const rfqNo = await nextRfqNo();
+    const codes = spares.map(s => s.spareCode).sort();
+    const rfq: any = await PurchaseRFQ.create({ ...header, rfqNo, date: header.date || new Date().toISOString().slice(0, 10), items, status: 'draft', sourceSpares: codes });
+    for (const s of spares) await SparePart.findByIdAndUpdate(s._id, { $set: { rfqId: String(rfq._id), rfqNo, rfqAt: new Date() } });
+    const o = rfq.toObject ? rfq.toObject() : rfq;
+    res.status(201).json({ rfq: { ...o, id: String(o._id) }, spares: (await lean(SparePart.find({ _id: { $in: ids } }))).filter((s: any) => ids.includes(String(s._id))) });
+  } catch (err: any) { res.status(400).json({ message: err.message }); }
+});
+
+// POST /:id/receive — more stock of the same spare arrived (purchase): adds to the stock with the same spare code.
+// The unit price becomes the weighted average of the stock on hand and the new purchase, so the stock value stays right.
+// Body: { qty, date, poNumber, supplier, unitPrice, remarks }
+router.post('/:id/receive', async (req, res) => {
+  try {
+    const s: any = await lean(SparePart.findById(req.params.id));
+    if (!s) return res.status(404).json({ message: 'Spare not found' });
+    const b = req.body || {};
+    const qty = Number(b.qty);
+    if (!(qty > 0)) return res.status(400).json({ message: 'Enter the quantity received' });
+    const date = DATE.test(String(b.date || '')) ? String(b.date) : new Date().toISOString().slice(0, 10);
+    if (date > new Date(Date.now() + 86400000).toISOString().slice(0, 10)) return res.status(400).json({ message: 'Received date cannot be in the future' });
+    const before = Number(s.currentStock) || 0, oldPrice = Number(s.unitPrice) || 0;
+    const price = b.unitPrice === '' || b.unitPrice == null ? oldPrice : Number(b.unitPrice);
+    if (!(price >= 0)) return res.status(400).json({ message: 'Enter a valid unit price' });
+    const after = before + qty;
+    const unitPrice = after > 0 ? r2((Math.max(0, before) * oldPrice + qty * price) / after) : price;
+    const poNumber = String(b.poNumber || '').trim(), supplier = String(b.supplier || '').trim();
+    const set: any = { receivedQty: (Number(s.receivedQty) || 0) + qty, currentStock: after, unitPrice, totalValue: r2(after * unitPrice) };
+    if (poNumber && !/oem/i.test(String(s.poNumber || ''))) set.poNumber = poNumber;    // latest PO; OEM marking is kept
+    if (supplier) set.supplier = supplier;
+    const rfqNo = String(s.rfqNo || '');
+    if (rfqNo && !(Number(s.minStock) > 0 && after <= Number(s.minStock))) Object.assign(set, { rfqId: '', rfqNo: '' });   // re-order done
+    const receipt = { qty, date, poNumber, supplier, unitPrice: price, rfqNo, remarks: String(b.remarks || '').trim(), stockBefore: before, stockAfter: after, by: who(req), at: new Date() };
+    const doc = await SparePart.findByIdAndUpdate(req.params.id, { $set: set, $push: { receipts: receipt } }, { new: true });
+    res.json(doc);
+  } catch (err: any) { res.status(400).json({ message: err.message }); }
 });
 
 // POST /bulk-category — set the category of many spares at once (Manager / Deputy).
@@ -83,6 +149,7 @@ router.put('/:id', async (req, res) => {
   try {
     const existing = await SparePart.findById(req.params.id);
     if (!existing) return res.status(404).json({ message: 'Not found' });
+    for (const k of ['receipts', 'rfqId', 'rfqNo', 'rfqAt']) delete req.body?.[k];   // kept by receive / RFQ, not by the edit form
     const { currentStock, totalValue } = calcStocks(req.body, existing);
     const updated = await SparePart.findByIdAndUpdate(
       req.params.id,
