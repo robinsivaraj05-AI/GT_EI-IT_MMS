@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import PurchaseRFQ from '../models/PurchaseRFQ';
 import MaterialRequest from '../models/MaterialRequest';
+import SparePart from '../models/SparePart';
 
 const router = Router();
 
@@ -45,6 +46,8 @@ router.delete('/:id', async (req, res) => {
       $set: { rfqId: '', rfqNo: '' }, $unset: { rfqAt: 1 },
       $push: { history: { action: 'RFQ deleted', by: u.name ? `${u.name} (${u.email})` : 'Unknown', at: new Date(), comment: String((doc as any).rfqNo || '') } },
     });
+    // Spares it was raised for show "to re-order" again
+    await SparePart.updateMany({ rfqId: String(doc._id) }, { $set: { rfqId: '', rfqNo: '' }, $unset: { rfqAt: 1 } });
     res.json({ message: 'Deleted' });
   } catch (err) {
     res.status(500).json({ message: 'Server error', error: err });

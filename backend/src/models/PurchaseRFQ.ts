@@ -30,6 +30,7 @@ const PurchaseRFQSchema = new Schema({
   poRef: { type: String, default: '' },
   remarks: { type: String, default: '' },
   sourceMRs: { type: [String], default: [] },   // MR numbers this RFQ was generated from
+  sourceSpares: { type: [String], default: [] },   // spare codes this RFQ was raised for (minimum stock reached)
 }, { timestamps: true });
 
 export default mongoose.model('PurchaseRFQ', PurchaseRFQSchema);

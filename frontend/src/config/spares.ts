@@ -31,7 +31,8 @@ export function printIssueSlip(s: any) {
 export const SPARE_OTHERS = 'OTHERS';
 export const SPARE_CATEGORIES = [
   'CABLE', 'CONTACTOR', 'CONTROLLER', 'DRIVE & STARTER', 'FUSE', 'HEATER', 'INDICATOR & LAMP', 'ISOLATOR & OLR', 'IT', 'MOTOR',
-  'PANEL COMPONENT', 'PLC', 'PNEUMATICS & VALVE', 'POWER SUPPLY', 'PUSH BUTTON & SWITCH', 'PYROMETER', 'RELAY', 'SAFETY & SENSOR', 'THERMOCOUPLE', SPARE_OTHERS,
+  'PANEL COMPONENT', 'PLC', 'PNEUMATICS & VALVE', 'POWER SUPPLY', 'PUSH BUTTON & SWITCH', 'PYROMETER', 'RELAY', 'SAFETY & SENSOR', 'THERMOCOUPLE',
+  'GENERAL ELECTRICAL', 'GENERAL INSTRUMENTATION', 'PROJECT', SPARE_OTHERS,
 ];
 // Words that point to a category — checked against the old category first, then the item name.
 // Order matters: more specific first (e.g. THERMOCOUPLE before SENSOR, OLR before RELAY).
@@ -78,7 +79,8 @@ export const SPARE_DISCIPLINES: { key: string; label: string }[] = [{ key: 'ELE'
 export const SPARE_CAT_CODES: Record<string, string> = {
   'CABLE': 'CAB', 'CONTACTOR': 'CON', 'CONTROLLER': 'CTL', 'DRIVE & STARTER': 'DRV', 'FUSE': 'FUS', 'HEATER': 'HTR', 'INDICATOR & LAMP': 'IND',
   'ISOLATOR & OLR': 'ISO', 'IT': 'IT', 'MOTOR': 'MOT', 'PANEL COMPONENT': 'PNL', 'PLC': 'PLC', 'PNEUMATICS & VALVE': 'PNV', 'POWER SUPPLY': 'PSU',
-  'PUSH BUTTON & SWITCH': 'PBS', 'PYROMETER': 'PYR', 'RELAY': 'REL', 'SAFETY & SENSOR': 'SNS', 'THERMOCOUPLE': 'TC', [SPARE_OTHERS]: 'OTH',
+  'PUSH BUTTON & SWITCH': 'PBS', 'PYROMETER': 'PYR', 'RELAY': 'REL', 'SAFETY & SENSOR': 'SNS', 'THERMOCOUPLE': 'TC',
+  'GENERAL ELECTRICAL': 'GEL', 'GENERAL INSTRUMENTATION': 'GIN', 'PROJECT': 'PRJ', [SPARE_OTHERS]: 'OTH',
 };
 export function nextSpareCode(spares: any[], discipline: string, category: string): string {
   const cat = SPARE_CAT_CODES[category];

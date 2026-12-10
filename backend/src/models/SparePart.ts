@@ -21,7 +21,24 @@ export interface ISparePart extends Document {
   criticalLevel: number;
   isCritical: boolean;
   remarks: string;
+  receipts?: Array<{ qty: number; date: string; poNumber: string; supplier: string; unitPrice: number; rfqNo: string; remarks: string; stockBefore: number; stockAfter: number; by: string; at: Date }>;
+  rfqId?: string; rfqNo?: string; rfqAt?: Date;
 }
+
+// Stock received against a purchase (same spare code): adds to the stock, kept as history
+const ReceiptSchema = new Schema({
+  qty:         { type: Number, default: 0 },
+  date:        { type: String, default: '' },     // YYYY-MM-DD
+  poNumber:    { type: String, default: '' },
+  supplier:    { type: String, default: '' },
+  unitPrice:   { type: Number, default: 0 },
+  rfqNo:       { type: String, default: '' },
+  remarks:     { type: String, default: '' },
+  stockBefore: { type: Number, default: 0 },
+  stockAfter:  { type: Number, default: 0 },
+  by:          { type: String, default: '' },
+  at:          { type: Date, default: Date.now },
+}, { _id: false });
 
 const SparePartSchema = new Schema<ISparePart>({
   spareCode:     { type: String, required: true, unique: true, trim: true },
@@ -44,6 +61,11 @@ const SparePartSchema = new Schema<ISparePart>({
   criticalLevel: { type: Number, default: 0 },
   isCritical:    { type: Boolean, default: false },
   remarks:       { type: String, default: '' },
+  receipts:      { type: [ReceiptSchema], default: [] },
+  // RFQ raised for re-ordering (minimum stock reached); cleared when stock is received above the minimum
+  rfqId:         { type: String, default: '' },
+  rfqNo:         { type: String, default: '' },
+  rfqAt:         { type: Date },
 }, { timestamps: true });
 
 SparePartSchema.index({ spareCode: 1 });

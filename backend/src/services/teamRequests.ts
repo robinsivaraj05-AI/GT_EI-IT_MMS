@@ -54,9 +54,11 @@ export async function teamRequests(role: string): Promise<TeamRequest[]> {
   if (odd.length) out.push({ type: 'sparecat', refId: 'spare-category-review', no: `${odd.length} spares`, title: `Spare category review — ${odd.length} spare${odd.length > 1 ? 's' : ''} not in the standard list`,
     detail: `e.g. ${odd.slice(0, 3).map(s => `${s.spareCode || ''} ${s.itemName || ''} (${s.category || 'no category'})`.trim()).join('; ')}`,
     who: 'Spare inventory', at: new Date(Math.min(...odd.map(s => new Date(s.createdAt || Date.now()).getTime()))).toISOString(), urgent: false, link: '/spare-parts?review=1' });
-  const low = spares.filter(s => Number(s.minStock) > 0 && (Number(s.currentStock) || 0) <= Number(s.minStock));
+  const lowAll = spares.filter(s => Number(s.minStock) > 0 && (Number(s.currentStock) || 0) <= Number(s.minStock));
+  const low = lowAll.filter(s => !s.rfqNo);   // RFQ already raised → waiting for the purchase, nothing to do here
+  const onRfq = lowAll.length - low.length;
   if (low.length) out.push({ type: 'lowstock', refId: 'spare-min-stock', no: `${low.length} spares`, title: `Minimum stock reached — ${low.length} spare${low.length > 1 ? 's' : ''} to re-order`,
-    detail: low.slice(0, 4).map(s => `${s.itemName || s.spareCode}: ${Number(s.currentStock) || 0}/${s.minStock} ${s.unit || ''}`.trim()).join('; ') + (low.length > 4 ? ' …' : ''),
+    detail: low.slice(0, 4).map(s => `${s.itemName || s.spareCode}: ${Number(s.currentStock) || 0}/${s.minStock} ${s.unit || ''}`.trim()).join('; ') + (low.length > 4 ? ' …' : '') + (onRfq ? ` · ${onRfq} more already on RFQ` : ''),
     who: 'Spare inventory', at: new Date(Math.max(...low.map(s => new Date(s.updatedAt || Date.now()).getTime()))).toISOString(), urgent: low.some(s => (Number(s.currentStock) || 0) <= 0), link: '/spare-parts?low=1' });
   if (role === 'manager')   // only the Manager approves the yearly budget
     for (const d of await rows(Budget, { status: 'submitted' }))

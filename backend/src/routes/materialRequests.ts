@@ -2,6 +2,7 @@ import { Router, Request } from 'express';
 import MaterialRequest from '../models/MaterialRequest';
 import User from '../models/User';
 import PurchaseRFQ from '../models/PurchaseRFQ';
+import { nextRfqNo } from '../services/rfqNo';
 
 const router = Router();
 const out = (d: any) => { const o = d.toObject ? d.toObject() : d; return { ...o, id: String(o._id) }; };
@@ -117,9 +118,7 @@ router.post('/generate-rfq', async (req, res) => {
     if (!items.length || items.some((it: any) => !it.description || !(it.quantity > 0))) return res.status(400).json({ message: 'Every RFQ line needs a description and quantity' });
 
     // Next RFQ number, same rule as the RFQ page: highest number + 1
-    const all: any[] = await PurchaseRFQ.find({}, { rfqNo: 1 }).lean();
-    const nums = all.map(x => parseInt(String(x.rfqNo || '').split('-')[2])).filter(n => !isNaN(n));
-    const rfqNo = `RFQ-${new Date().getFullYear()}-${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(3, '0')}`;
+    const rfqNo = await nextRfqNo();
     const mrNos = mrs.map(m => m.mrNo).sort();
     const rfq: any = await PurchaseRFQ.create({
       ...header, rfqNo, date: header.date || new Date().toISOString().slice(0, 10), items, status: 'draft', sourceMRs: mrNos,
