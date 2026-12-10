@@ -97,7 +97,7 @@ export function askReportSignature(title = ''): Promise<Choice> {
   });
 }
 
-// ── jsPDF: put the signature block at the end of the last page ─────────────────
+// ── jsPDF: put the signature block once — where the report asks (doc.__signAt), else at the end of the last page ──
 export function stampPdf(doc: any, s: ReportSig) {
   const k = 72 / 25.4 / (doc.internal.scaleFactor || 72 / 25.4);          // mm → document units
   const mm = (v: number) => v * k;
@@ -107,9 +107,13 @@ export function stampPdf(doc: any, s: ReportSig) {
   const t = doc.lastAutoTable;
   let y: number;
   const tEnd = t ? (t.startPageNumber ? t.startPageNumber + t.pageNumber - 1 : t.pageNumber) : 0;   // page where the last table ends
-  if (t?.finalY && tEnd === n) y = t.finalY + mm(8);                     // just below the last table
-  else y = bottom - need;                                                  // no table info: bottom of the page
-  if (y + need > bottom) { doc.addPage(); y = mm(20); }
+  const at = doc.__signAt;                                                 // the report chose its own place (page + y, in doc units)
+  if (at && at.page >= 1 && at.page <= n && at.y + need <= bottom) { doc.setPage(at.page); y = at.y; }
+  else {
+    if (t?.finalY && tEnd === n) y = t.finalY + mm(8);                     // just below the last table
+    else y = bottom - need;                                                // no table info: bottom of the page
+    if (y + need > bottom) { doc.addPage(); y = mm(20); }
+  }
   const bw = mm(70), x = W - mm(14) - bw;
   let iw = mm(50), ih = iw / (s.ratio || 3); if (ih > mm(16)) { ih = mm(16); iw = ih * (s.ratio || 3); }
   try { doc.addImage(s.image, 'PNG', x + (bw - iw) / 2, y, iw, ih, undefined, 'FAST'); } catch { /* bad image: still write the name */ }
