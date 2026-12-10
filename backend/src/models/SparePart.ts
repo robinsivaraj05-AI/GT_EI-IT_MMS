@@ -23,6 +23,7 @@ export interface ISparePart extends Document {
   remarks: string;
   receipts?: Array<{ qty: number; date: string; poNumber: string; supplier: string; unitPrice: number; rfqNo: string; remarks: string; stockBefore: number; stockAfter: number; by: string; at: Date }>;
   rfqId?: string; rfqNo?: string; rfqAt?: Date;
+  oldCodes?: string[];
 }
 
 // Stock received against a purchase (same spare code): adds to the stock, kept as history
@@ -66,6 +67,7 @@ const SparePartSchema = new Schema<ISparePart>({
   rfqId:         { type: String, default: '' },
   rfqNo:         { type: String, default: '' },
   rfqAt:         { type: Date },
+  oldCodes:      { type: [String], default: [] },   // earlier spare codes (before conversion to the GT standard) — still searchable
 }, { timestamps: true });
 
 SparePartSchema.index({ spareCode: 1 });

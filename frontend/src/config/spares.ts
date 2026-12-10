@@ -90,3 +90,24 @@ export function nextSpareCode(spares: any[], discipline: string, category: strin
   const max = Math.max(0, ...(spares || []).map(s => { const m = String(s?.spareCode || '').trim().match(re); return m ? parseInt(m[1], 10) : 0; }));
   return prefix + String(max + 1).padStart(5, '0');
 }
+
+// ── Converting old codes (e.g. SP-411) to the standard GT code ──
+export const STANDARD_SPARE_CODE = /^GT-(ELE|INST)-([A-Z]{2,4})-(\d{5})$/;
+const INST_CATS = ['THERMOCOUPLE', 'PYROMETER', 'CONTROLLER', 'SAFETY & SENSOR', 'GENERAL INSTRUMENTATION', 'PNEUMATICS & VALVE'];
+// First guess of the discipline for an old spare (the Manager can change it before converting)
+export function guessDiscipline(s: any): 'ELE' | 'INST' {
+  if (s?.discipline === 'ELE' || s?.discipline === 'INST') return s.discipline;
+  if (INST_CATS.includes(String(s?.category || ''))) return 'INST';
+  return /\b(transmitter|sensor|gauge|instrument|transducer|flow ?meter|level|pressure switch|rtd|positioner|analy[sz]er)\b/i.test(String(s?.itemName || '')) ? 'INST' : 'ELE';
+}
+// Preview of the new codes, numbered the same way as the server: next free number per prefix, in the given order
+export function previewCodes(all: any[], rows: { id: string; discipline: string; category: string }[]): Record<string, string> {
+  const max = new Map<string, number>();
+  for (const s of all) { const m = String(s?.spareCode || '').match(STANDARD_SPARE_CODE); if (m) { const p = `GT-${m[1]}-${m[2]}-`; max.set(p, Math.max(max.get(p) || 0, parseInt(m[3], 10))); } }
+  const out: Record<string, string> = {};
+  for (const r of rows) {
+    const cat = SPARE_CAT_CODES[r.category]; if (!cat || !r.discipline) continue;
+    const p = `GT-${r.discipline}-${cat}-`; const n = (max.get(p) || 0) + 1; max.set(p, n); out[r.id] = p + String(n).padStart(5, '0');
+  }
+  return out;
+}

@@ -3,12 +3,12 @@ import { useState, useEffect, useRef } from 'react';
 import {
   Package, DollarSign, Search, Download, Upload,
   Plus, Edit2, Trash2, RefreshCw, ChevronUp, ChevronDown, ChevronLeft,
-  ChevronRight, X, Check, FileText, BarChart2, ClipboardList, TrendingUp, Printer, TrendingDown, Hourglass, PackagePlus, FileText as FileTextIcon,
+  ChevronRight, X, Check, FileText, BarChart2, ClipboardList, TrendingUp, Printer, TrendingDown, Hourglass, PackagePlus, FileText as FileTextIcon, Eye, Hash,
 } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useEmployees } from '../context/EmployeeContext';
-import { SPARE_USE_AREAS, SPARE_PURPOSES, SPARE_CATEGORIES, classifySpare, printIssueSlip, nextSpareCode, SPARE_DISCIPLINES } from '../config/spares';
+import { SPARE_USE_AREAS, SPARE_PURPOSES, SPARE_CATEGORIES, classifySpare, printIssueSlip, nextSpareCode, SPARE_DISCIPLINES, STANDARD_SPARE_CODE, guessDiscipline, previewCodes } from '../config/spares';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, Cell,
@@ -77,6 +77,8 @@ export default function SpareParts() {
   const [rfqSel,    setRfqSel]    = useState<Set<string>>(new Set());   // minimum-stock spares picked for one RFQ
   const [rfqGen,    setRfqGen]    = useState<any[]|null>(null);         // spares in the "Raise RFQ" window
   const [rfqDone,   setRfqDone]   = useState<any>(null);
+  const [viewItem,  setViewItem]  = useState<any>(null);   // "View" window: details + full history of a spare
+  const [recode,    setRecode]    = useState(false);       // convert old codes to the GT standard
   const [params, setParams] = useSearchParams();
   const [catFix,    setCatFix]    = useState<any[]|null>(null);   // review: spares whose category is not in the list
   const [catBusy,   setCatBusy]   = useState(false);
@@ -123,6 +125,7 @@ export default function SpareParts() {
   /* derived — zero-stock items are hidden everywhere */
   const inStockSpares = (showOut || lowOnly) ? spares : spares.filter((s:any) => (s.currentStock || 0) > 0);   // a spare at 0 that has a minimum stock still shows under "Below minimum"
   const lowSpares = spares.filter(isLow);
+  const oldCoded  = spares.filter((s:any) => !STANDARD_SPARE_CODE.test(String(s.spareCode||'')));
   /* effectiveStore-based tab filtering:
      "Main Store" tab → Main Store items that are NOT OEM
      "Main Store - OEM Spare" tab → Main Store items whose PO contains "OEM"
@@ -137,7 +140,7 @@ export default function SpareParts() {
 
   const filtered = storeItems.filter((s:any) => {
     const t = search.toLowerCase();
-    if (t && !s.itemName?.toLowerCase().includes(t) && !s.spareCode?.toLowerCase().includes(t)
+    if (t && !s.itemName?.toLowerCase().includes(t) && !s.spareCode?.toLowerCase().includes(t) && !(s.oldCodes||[]).some((c:string)=>c.toLowerCase().includes(t))
            && !s.category?.toLowerCase().includes(t) && !s.poNumber?.toLowerCase().includes(t)
            && !s.area?.toLowerCase().includes(t)) return false;
     if (catFilter  !== 'all' && s.category !== catFilter)  return false;
@@ -384,6 +387,12 @@ export default function SpareParts() {
         </div>
       )}
 
+      {isManager && oldCoded.length > 0 && (
+        <div data-recode-banner style={{ display:'flex', alignItems:'center', gap:10, padding:'10px 14px', borderRadius:10, background:'#EFF6FF', border:'1px solid #BFDBFE', color:'#1E40AF', fontSize:13, flexWrap:'wrap' }}>
+          <Hash size={16}/> <span><b>{oldCoded.length}</b> spare{oldCoded.length>1?'s':''} still {oldCoded.length>1?'have':'has'} an old code (e.g. {oldCoded[0].spareCode}). Convert to the standard <b>GT-ELE-CAB-00001</b> code — the old code is kept and stays searchable.</span>
+          <button data-recode-open onClick={()=>setRecode(true)} style={{ marginLeft:'auto', padding:'5px 12px', background:'white', border:'1px solid #BFDBFE', borderRadius:7, color:'#1E40AF', fontSize:12, cursor:'pointer', fontWeight:700 }}>Convert codes</button>
+        </div>
+      )}
       {isManager && catPending.length > 0 && (
         <div style={{ display:'flex', alignItems:'center', gap:10, padding:'10px 14px', borderRadius:10, background:'#FFFBEB', border:'1px solid #FCD34D', color:'#92400E', fontSize:13 }}>
           <Package size={16}/> <span><b>{catPending.length}</b> spare{catPending.length>1?'s':''} {catPending.length>1?'have':'has'} a category that is not in the standard list. Review the suggested categories and update in one go.</span>
@@ -551,7 +560,7 @@ export default function SpareParts() {
           <table style={{ width:'100%', borderCollapse:'collapse', fontSize:12, minWidth:1200, tableLayout:'fixed' }}>
             <colgroup>
               <col style={{ width:156 }} /* Spare Code — GT-INST-CAB-00001 */ />
-              <col style={{ width:'22%' }} /* Item Name */ />
+              <col style={{ width:'20%' }} /* Item Name */ />
               <col style={{ width:112 }} /* Category */ />
               <col style={{ width:82 }} /* Area */ />
               <col style={{ width:70 }} /* Store */ />
@@ -561,7 +570,7 @@ export default function SpareParts() {
               <col style={{ width:72 }} /* Unit Price */ />
               <col style={{ width:82 }} /* Total Value */ />
               <col style={{ width:100 }} /* PO Number */ />
-              <col style={{ width:190 }} /* Actions */ />
+              <col style={{ width:222 }} /* Actions */ />
             </colgroup>
             <thead>
               <tr style={{ background:'#F9FAFB', borderBottom:'1px solid #E5E7EB' }}>
@@ -595,7 +604,10 @@ export default function SpareParts() {
                 <tr><td colSpan={12} style={{ padding:40, textAlign:'center', color:'#94a3b8' }}>No items found</td></tr>
               ) : pageItems.map((s:any, i:number)=>(
                 <tr key={s._id} data-spare={s.spareCode} data-low={isLow(s)?'1':undefined} style={{ borderBottom:'1px solid #F3F4F6', background:isLow(s)?'#FEF2F2':i%2===0?'white':'#FAFAFA' }}>
-                  <td title={s.spareCode} style={{ padding:'9px 10px', color:'#3B82F6', fontFamily:'monospace', fontWeight:600, fontSize:11, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{s.spareCode}</td>
+                  <td title={`${s.spareCode}${(s.oldCodes||[]).length ? ' (was ' + s.oldCodes.join(', ') + ')' : ''} — click to view`} onClick={()=>setViewItem(s)} style={{ padding:'9px 10px', color:'#3B82F6', fontFamily:'monospace', fontWeight:600, fontSize:11, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', cursor:'pointer' }}>
+                    {s.spareCode}
+                    {(s.oldCodes||[]).length > 0 && <div style={{ fontSize:9.5, color:'#94A3B8', fontWeight:500 }}>was {s.oldCodes[s.oldCodes.length-1]}</div>}
+                  </td>
                   <td style={{ padding:'9px 12px', color:'#111827', fontWeight:500, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{s.itemName}</td>
                   <td style={{ padding:'9px 12px', overflow:'hidden' }}><span style={{ padding:'2px 7px', background:'#F1F5F9', borderRadius:20, color:'#374151', fontSize:10 }}>{s.category}</span></td>
                   <td style={{ padding:'9px 12px', color:'#374151', fontSize:11, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{s.area || '—'}</td>
@@ -622,6 +634,7 @@ export default function SpareParts() {
                   <td style={{ padding:'9px 12px', color:'#6366F1', fontFamily:'monospace', fontSize:11, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{s.poNumber || '—'}</td>
                   <td style={{ padding:'9px 10px' }}>
                     <div style={{ display:'flex', gap:4 }}>
+                      <button data-view title="View details & history" onClick={()=>setViewItem(s)} style={{ padding:'4px 8px', background:'#F8FAFC', border:'1px solid #CBD5E1', borderRadius:6, color:'#334155', cursor:'pointer', display:'flex', alignItems:'center' }}><Eye size={12}/></button>
                       {canWrite && (s.currentStock||0) > 0 && <button title="Issue (full or partial)" onClick={()=>setIssueItem(s)} style={{ padding:'4px 8px', background:'#FFF7ED', border:'1px solid #FED7AA', borderRadius:6, color:'#C2410C', cursor:'pointer', display:'flex', alignItems:'center', gap:3, fontSize:11, fontWeight:700 }}><ClipboardList size={11}/> Issue</button>}
                       {canWrite && <button data-receive title="Receive stock (purchase) — same spare code" onClick={()=>setRecvItem(s)} style={{ padding:'4px 8px', background:'#F0FDF4', border:'1px solid #BBF7D0', borderRadius:6, color:'#15803D', cursor:'pointer', display:'flex', alignItems:'center', gap:2, fontSize:11, fontWeight:800 }}><PackagePlus size={12}/>+</button>}
                       {canWrite && <button title="Edit" onClick={()=>{setEditItem(s);setShowAdd(true);}} style={{ padding:'4px 8px', background:'#EFF6FF', border:'1px solid #BFDBFE', borderRadius:6, color:'#3B82F6', cursor:'pointer', display:'flex', alignItems:'center' }}><Edit2 size={11}/></button>}
@@ -797,6 +810,10 @@ export default function SpareParts() {
           </div>
         </div>
       )}
+      {viewItem && <SpareViewModal item={spares.find((x:any)=>x._id===viewItem._id) || viewItem} canWrite={canWrite} onClose={()=>setViewItem(null)}
+        onIssue={(s:any)=>{ setViewItem(null); setIssueItem(s); }} onReceive={(s:any)=>{ setViewItem(null); setRecvItem(s); }} onEdit={(s:any)=>{ setViewItem(null); setEditItem(s); setShowAdd(true); }}
+        onOpenSlip={(no:string)=>navigate(`/spare-requests?q=${encodeURIComponent(no)}`)}/>}
+      {recode && <RecodeModal spares={spares} onClose={()=>setRecode(false)} onDone={async(n:number)=>{ setRecode(false); await fetchSpares(); alert(`${n} spare code${n===1?'':'s'} converted to the standard. The old codes are kept (search still finds them).`); }}/>}
       {recvItem && <ReceiveModal item={recvItem} onClose={()=>setRecvItem(null)} onDone={async()=>{ setRecvItem(null); await fetchSpares(); }}/>}
       {rfqGen && <SpareRfqModal items={rfqGen} user={user} onClose={()=>setRfqGen(null)} onDone={async(d:any)=>{ setRfqGen(null); setRfqSel(new Set()); setRfqDone(d); await fetchSpares(); }}/>}
       {issueItem && <IssueModal item={issueItem} user={user} onIssue={handleIssue} onClose={()=>setIssueItem(null)}/>}
@@ -1252,6 +1269,161 @@ function SpareRfqModal({ items, user, onClose, onDone }: any) {
         <div style={{ padding:'12px 22px', borderTop:'1px solid #E5E7EB', display:'flex', justifyContent:'flex-end', gap:8 }}>
           <button onClick={onClose} disabled={busy} style={{ padding:'8px 16px', border:'1px solid #E2E8F0', borderRadius:8, background:'white', fontSize:12, cursor:'pointer' }}>Cancel</button>
           <button data-rfq-save onClick={submit} disabled={busy} style={{ padding:'8px 18px', border:'none', borderRadius:8, background:'#4F46E5', color:'white', fontSize:12, fontWeight:700, cursor:'pointer' }}>{busy ? 'Raising…' : 'Raise RFQ'}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ─── VIEW: details + full history of one spare ─────────────────────────── */
+function SpareViewModal({ item, canWrite, onClose, onIssue, onReceive, onEdit, onOpenSlip }: any) {
+  const [slips, setSlips] = useState<any[]|null>(null);
+  const [tab, setTab] = useState<'all'|'in'|'out'>('all');
+  useEffect(() => { (async () => {
+    try { const r = await fetch(`${API}/api/spare-issues?spareId=${encodeURIComponent(item._id)}`); setSlips(r.ok ? await r.json() : []); } catch { setSlips([]); }
+  })(); }, [item._id]);
+  const nm = (x:any) => String(x||'').replace(/\s*\(.*\)$/, '');
+  const d = (x:any) => { if (!x) return ''; const t = new Date(String(x).length === 10 ? x + 'T00:00:00' : x); return isNaN(t.getTime()) ? String(x) : t.toLocaleDateString('en-GB', { day:'2-digit', month:'short', year:'2-digit' }); };
+  // One movement list: receipts (in), issue slips (out) and returns (in)
+  const moves: any[] = [];
+  for (const r of item.receipts || []) moves.push({ kind:'in', date:r.date || String(r.at||'').slice(0,10), at:r.at, qty:+r.qty, what:'Received', ref:[r.poNumber, r.rfqNo].filter(Boolean).join(' · '), who:nm(r.by), note:[r.supplier, r.unitPrice ? `AED ${r.unitPrice}/${item.unit}` : '', r.remarks].filter(Boolean).join(' · '), stock:`${r.stockBefore} → ${r.stockAfter}` });
+  for (const s of slips || []) {
+    const counted = ['Issued','Partly returned','Returned'].includes(s.status);
+    moves.push({ kind: counted ? 'out' : 'req', date:s.issueDate, at:s.createdAt, qty: counted ? -s.quantity : 0, what: counted ? 'Issued' : s.status, ref:s.slipNo, slip:s.slipNo, who:nm(s.issuedBy),
+      note:[`for ${s.issuedToName}`, s.area, s.equipment, s.purpose, s.status === 'Rejected' && s.rejectReason, s.status === 'Cancelled' && s.cancelReason].filter(Boolean).join(' · '), stock: counted ? `${s.stockBefore} → ${s.stockAfter}` : `${s.quantity} ${item.unit} asked` });
+    for (const r of s.returns || []) moves.push({ kind:'in', date:r.date, at:r.at, qty:+r.qty, what:'Returned', ref:s.slipNo, slip:s.slipNo, who:nm(r.by), note:r.remarks || '', stock:'' });
+  }
+  moves.sort((a,b) => String(b.date||'').localeCompare(String(a.date||'')) || String(b.at||'').localeCompare(String(a.at||'')));
+  const shown = moves.filter(m => tab === 'all' || (tab === 'in' ? m.kind === 'in' : m.kind !== 'in'));
+  const tot = { in: (item.receipts||[]).reduce((a:number,r:any)=>a+(+r.qty||0),0), out: (slips||[]).filter(s=>['Issued','Partly returned','Returned'].includes(s.status)).reduce((a:number,s:any)=>a+s.quantity-(s.returnedQty||0),0),
+    pending: (slips||[]).filter(s=>s.status==='Pending approval').reduce((a:number,s:any)=>a+s.quantity,0) };
+  const low = Number(item.minStock) > 0 && (Number(item.currentStock)||0) <= Number(item.minStock);
+  const F = ({ l, v, mono }: any) => <div style={{ minWidth:0 }}><div style={{ fontSize:10.5, color:'#94A3B8', fontWeight:600, textTransform:'uppercase', letterSpacing:.3 }}>{l}</div><div style={{ fontSize:13, color:'#1E293B', fontWeight:600, fontFamily:mono?'monospace':undefined, overflowWrap:'anywhere' }}>{v === '' || v == null ? '—' : v}</div></div>;
+  const btn = (bg:string, bd:string, c:string) => ({ padding:'6px 12px', background:bg, border:`1px solid ${bd}`, borderRadius:7, color:c, fontSize:12, cursor:'pointer', fontWeight:700, display:'flex', alignItems:'center', gap:5 });
+  return (
+    <div onClick={onClose} style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.45)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:1000, padding:12 }}>
+      <div data-view-modal onClick={e=>e.stopPropagation()} style={{ background:'white', borderRadius:16, width:'100%', maxWidth:960, maxHeight:'94vh', overflowY:'auto', boxShadow:'0 20px 60px rgba(0,0,0,0.15)' }}>
+        <div style={{ padding:'16px 22px', borderBottom:'1px solid #E5E7EB', display:'flex', alignItems:'flex-start', gap:12, position:'sticky', top:0, background:'white', zIndex:1, flexWrap:'wrap' }}>
+          <div style={{ minWidth:0, flex:'1 1 260px' }}>
+            <div style={{ fontFamily:'monospace', fontSize:13, fontWeight:800, color:'#3B82F6' }}>{item.spareCode}{(item.oldCodes||[]).length > 0 && <span style={{ fontSize:11, color:'#94A3B8', fontWeight:500 }}> · was {item.oldCodes.join(', ')}</span>}</div>
+            <div style={{ fontSize:17, fontWeight:800, color:'#111827' }}>{item.itemName}</div>
+            <div style={{ fontSize:12, color:'#64748B' }}>{item.category}{item.discipline ? ` · ${item.discipline === 'INST' ? 'Instrumentation' : 'Electrical'}` : ''} · {item.storeName}{item.area ? ` · ${item.area}` : ''}</div>
+          </div>
+          <div style={{ display:'flex', gap:6, flexWrap:'wrap' }}>
+            {canWrite && (item.currentStock||0) > 0 && <button onClick={()=>onIssue(item)} style={btn('#FFF7ED','#FED7AA','#C2410C')}>Issue</button>}
+            {canWrite && <button onClick={()=>onReceive(item)} style={btn('#F0FDF4','#BBF7D0','#15803D')}><PackagePlus size={13}/> Receive</button>}
+            {canWrite && <button onClick={()=>onEdit(item)} style={btn('#EFF6FF','#BFDBFE','#1D4ED8')}><Edit2 size={12}/> Edit</button>}
+            <button onClick={onClose} style={{ background:'none', border:'none', cursor:'pointer', color:'#64748b' }}><X size={18}/></button>
+          </div>
+        </div>
+        <div style={{ padding:'14px 22px', display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(120px,1fr))', gap:10 }}>
+          {[['Current stock', `${item.currentStock||0} ${item.unit}`, low ? '#DC2626' : '#16A34A'], ['Minimum stock', Number(item.minStock) > 0 ? `${item.minStock} ${item.unit}` : 'not set', low ? '#DC2626' : '#475569'],
+            ['Unit price', `AED ${(item.unitPrice||0).toLocaleString('en-AE')}`, '#334155'], ['Stock value', `AED ${(item.totalValue||0).toLocaleString('en-AE')}`, '#16A34A'],
+            ['Received (total)', `${tot.in} ${item.unit}`, '#15803D'], ['Consumed (net)', slips ? `${tot.out} ${item.unit}` : '…', '#C2410C'], ['Waiting approval', slips ? `${tot.pending} ${item.unit}` : '…', tot.pending ? '#A16207' : '#94A3B8']]
+            .map(([l,v,c]) => <div key={l} style={{ background:'#F8FAFC', border:'1px solid #EEF2F7', borderRadius:10, padding:'8px 12px' }}><div style={{ fontSize:10.5, color:'#64748B', fontWeight:600 }}>{l}</div><div style={{ fontSize:16, fontWeight:800, color:c }}>{v}</div></div>)}
+        </div>
+        {(low || item.rfqNo) && <div style={{ margin:'0 22px 10px', padding:'8px 12px', borderRadius:8, fontSize:12, background:item.rfqNo ? '#EEF2FF' : '#FEF2F2', color:item.rfqNo ? '#3730A3' : '#B91C1C', fontWeight:600 }}>
+          {item.rfqNo ? `On ${item.rfqNo} (raised ${d(item.rfqAt)}) — waiting for the purchase.` : `Minimum stock reached — re-order (raise an RFQ from the "Below minimum stock" list).`}</div>}
+        <div style={{ padding:'4px 22px 12px', display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))', gap:12 }}>
+          <F l="Spare code" v={item.spareCode} mono/><F l="Category" v={item.category}/><F l="Discipline" v={item.discipline === 'INST' ? 'Instrumentation' : item.discipline === 'ELE' ? 'Electrical' : ''}/>
+          <F l="Store" v={item.storeName}/><F l="Area" v={item.area}/><F l="Unit" v={item.unit}/><F l="Location / rack" v={item.location}/>
+          <F l="Latest PO" v={item.poNumber} mono/><F l="Supplier" v={item.supplier}/><F l="Opening stock" v={item.openingStock}/><F l="Added on" v={d(item.createdAt)}/><F l="Last updated" v={d(item.updatedAt)}/>
+          {item.remarks && <div style={{ gridColumn:'1/-1' }}><F l="Remarks" v={item.remarks}/></div>}
+        </div>
+        <div style={{ padding:'6px 22px 18px' }}>
+          <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:8, flexWrap:'wrap' }}>
+            <div style={{ fontSize:13, fontWeight:800, color:'#1E293B' }}>Stock history</div>
+            <div style={{ display:'flex', gap:3, background:'#F1F5F9', padding:3, borderRadius:8 }}>
+              {([['all','All'],['in','Received / returned'],['out','Issued / requests']] as const).map(([k,l]) => <button key={k} data-hist={k} onClick={()=>setTab(k)} style={{ padding:'4px 10px', borderRadius:6, border:'none', cursor:'pointer', fontSize:11.5, fontWeight:700, background:tab===k?'#fff':'transparent', color:tab===k?'#1E293B':'#64748B' }}>{l}</button>)}
+            </div>
+            <span style={{ fontSize:11, color:'#94A3B8' }}>{slips ? `${shown.length} entries` : 'Loading…'}</span>
+          </div>
+          <div style={{ border:'1px solid #E5E7EB', borderRadius:10, overflowX:'auto' }}>
+            <table style={{ width:'100%', borderCollapse:'collapse', fontSize:12, minWidth:700 }}>
+              <thead><tr style={{ background:'#F8FAFC' }}>{['Date','Movement','Qty','Reference','Details','Stock','By'].map(h=><th key={h} style={{ padding:'7px 9px', textAlign:'left', color:'#64748B', fontWeight:700, fontSize:11 }}>{h}</th>)}</tr></thead>
+              <tbody>
+                {shown.map((m,i) => (
+                  <tr key={i} data-move={m.kind} style={{ borderTop:'1px solid #F1F5F9', background: m.kind === 'req' ? '#FEFCE8' : undefined }}>
+                    <td style={{ padding:'6px 9px', whiteSpace:'nowrap' }}>{d(m.date)}</td>
+                    <td style={{ padding:'6px 9px', fontWeight:700, color: m.kind === 'in' ? '#15803D' : m.kind === 'out' ? '#C2410C' : '#A16207', whiteSpace:'nowrap' }}>{m.what}</td>
+                    <td style={{ padding:'6px 9px', fontWeight:800, color: m.qty > 0 ? '#15803D' : m.qty < 0 ? '#C2410C' : '#94A3B8' }}>{m.qty > 0 ? `+${m.qty}` : m.qty < 0 ? m.qty : '—'}</td>
+                    <td style={{ padding:'6px 9px', fontFamily:'monospace', whiteSpace:'nowrap' }}>{m.slip ? <span onClick={()=>onOpenSlip(m.slip)} style={{ color:'#2563EB', cursor:'pointer' }}>{m.ref}</span> : (m.ref || '—')}</td>
+                    <td style={{ padding:'6px 9px', color:'#475569' }}>{m.note}</td>
+                    <td style={{ padding:'6px 9px', whiteSpace:'nowrap', color:'#64748B' }}>{m.stock}</td>
+                    <td style={{ padding:'6px 9px', whiteSpace:'nowrap', color:'#64748B' }}>{m.who}</td>
+                  </tr>))}
+                {slips && shown.length === 0 && <tr><td colSpan={7} style={{ padding:18, textAlign:'center', color:'#94A3B8' }}>No movements recorded yet{item.openingStock ? ` — opening stock ${item.openingStock} ${item.unit}` : ''}.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ─── CONVERT OLD CODES TO THE GT STANDARD (Manager / Deputy) ───────────── */
+function RecodeModal({ spares, onClose, onDone }: any) {
+  const old = spares.filter((s:any) => !STANDARD_SPARE_CODE.test(String(s.spareCode||'')))
+    .sort((a:any,b:any) => String(a.category||'').localeCompare(String(b.category||'')) || String(a.itemName||'').localeCompare(String(b.itemName||'')));
+  const [disc, setDisc] = useState<Record<string,string>>(() => Object.fromEntries(old.map((s:any) => [s._id, guessDiscipline(s)])));
+  const [on, setOn] = useState<Record<string,boolean>>(() => Object.fromEntries(old.map((s:any) => [s._id, SPARE_CATEGORIES.includes(s.category)])));
+  const [q, setQ] = useState(''); const [busy, setBusy] = useState(false);
+  const ok = (s:any) => SPARE_CATEGORIES.includes(s.category);
+  const picked = old.filter((s:any) => ok(s) && on[s._id]);
+  const preview = previewCodes(spares, picked.map((s:any) => ({ id:s._id, discipline:disc[s._id], category:s.category })));
+  const t = q.trim().toLowerCase();
+  const rows = old.filter((s:any) => !t || `${s.spareCode} ${s.itemName} ${s.category}`.toLowerCase().includes(t));
+  const bad = old.filter((s:any) => !ok(s)).length;
+  async function submit() {
+    if (!picked.length) return alert('Tick at least one spare.');
+    if (!confirm(`Convert ${picked.length} spare code${picked.length>1?'s':''} to the GT standard? The old codes are kept on each spare and stay searchable; issue slips get the new code.`)) return;
+    setBusy(true);
+    const r = await fetch(`${API}/api/spare-parts/recode`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ changes: picked.map((s:any) => ({ id:s._id, discipline:disc[s._id] })) }) });
+    const d = await r.json().catch(()=>({}));
+    setBusy(false);
+    if (!r.ok) return alert(d.message || 'Could not convert');
+    onDone(d.updated || 0);
+  }
+  const setAll = (v:string) => setDisc(x => ({ ...x, ...Object.fromEntries(rows.map((s:any) => [s._id, v])) }));
+  const sel = { padding:'4px 6px', border:'1px solid #CBD5E1', borderRadius:6, fontSize:12, background:'white' };
+  return (
+    <div onClick={()=>!busy&&onClose()} style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.45)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:1000, padding:12 }}>
+      <div data-recode-modal onClick={e=>e.stopPropagation()} style={{ background:'white', borderRadius:16, width:'100%', maxWidth:1000, maxHeight:'94vh', display:'flex', flexDirection:'column', boxShadow:'0 20px 60px rgba(0,0,0,0.15)' }}>
+        <div style={{ padding:'16px 22px', borderBottom:'1px solid #E5E7EB', display:'flex', alignItems:'center', gap:10 }}>
+          <Hash size={18} color="#1D4ED8"/>
+          <div><div style={{ fontSize:15, fontWeight:800, color:'#111827' }}>Convert spare codes to the standard</div>
+            <div style={{ fontSize:12, color:'#64748B' }}>GT-<b>ELE / INST</b>-<b>category</b>-<b>00001</b> · numbered per discipline + category after the codes already in use · old code kept for search and reference</div></div>
+          <button onClick={onClose} style={{ marginLeft:'auto', background:'none', border:'none', cursor:'pointer', color:'#64748b' }}><X size={18}/></button>
+        </div>
+        <div style={{ padding:'10px 22px', display:'flex', gap:8, alignItems:'center', flexWrap:'wrap', borderBottom:'1px solid #F1F5F9' }}>
+          <input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search code, item, category…" style={{ ...sel, padding:'7px 10px', minWidth:220, flex:'1 1 220px' }}/>
+          <span style={{ fontSize:12, color:'#475569' }}>Set shown rows to:</span>
+          <button onClick={()=>setAll('ELE')} style={{ ...sel, cursor:'pointer', fontWeight:700 }}>Electrical</button>
+          <button onClick={()=>setAll('INST')} style={{ ...sel, cursor:'pointer', fontWeight:700 }}>Instrumentation</button>
+        </div>
+        {bad > 0 && <div style={{ margin:'8px 22px 0', padding:'7px 10px', borderRadius:8, background:'#FFFBEB', color:'#92400E', fontSize:12 }}>{bad} spare{bad>1?'s':''} cannot be converted yet: the category is not a standard one. Use “Review &amp; update” for the categories first.</div>}
+        <div style={{ overflow:'auto', flex:1, padding:'8px 22px' }}>
+          <table style={{ width:'100%', borderCollapse:'collapse', fontSize:12, minWidth:760 }}>
+            <thead><tr style={{ background:'#F8FAFC', position:'sticky', top:0 }}>
+              <th style={{ padding:'7px 6px', width:28 }}><input type="checkbox" checked={rows.filter(ok).every((s:any)=>on[s._id])} onChange={e=>setOn(x => ({ ...x, ...Object.fromEntries(rows.filter(ok).map((s:any)=>[s._id, e.target.checked])) }))}/></th>
+              {['Old code','Item','Category','Discipline','New code'].map(h=><th key={h} style={{ padding:'7px 6px', textAlign:'left', color:'#64748B', fontWeight:700, fontSize:11 }}>{h}</th>)}
+            </tr></thead>
+            <tbody>{rows.map((s:any) => (
+              <tr key={s._id} data-recode-row={s.spareCode} style={{ borderTop:'1px solid #F1F5F9', opacity: ok(s) ? 1 : .5 }}>
+                <td style={{ padding:'5px 6px' }}><input type="checkbox" disabled={!ok(s)} checked={!!on[s._id] && ok(s)} onChange={e=>setOn(x=>({ ...x, [s._id]: e.target.checked }))}/></td>
+                <td style={{ padding:'5px 6px', fontFamily:'monospace', color:'#64748B' }}>{s.spareCode}</td>
+                <td style={{ padding:'5px 6px', color:'#1E293B', fontWeight:600 }}>{s.itemName}</td>
+                <td style={{ padding:'5px 6px', color: ok(s) ? '#475569' : '#B45309' }}>{s.category || '—'}</td>
+                <td style={{ padding:'5px 6px' }}><select data-recode-disc value={disc[s._id]} onChange={e=>setDisc(x=>({ ...x, [s._id]: e.target.value }))} style={sel}><option value="ELE">Electrical</option><option value="INST">Instrumentation</option></select></td>
+                <td data-new-code style={{ padding:'5px 6px', fontFamily:'monospace', fontWeight:800, color:'#1D4ED8' }}>{preview[s._id] || (ok(s) ? '—' : 'review category')}</td>
+              </tr>))}</tbody>
+          </table>
+        </div>
+        <div style={{ padding:'12px 22px', borderTop:'1px solid #E5E7EB', display:'flex', alignItems:'center', gap:8, flexWrap:'wrap' }}>
+          <span style={{ fontSize:12, color:'#64748B' }}>{picked.length} of {old.length} selected</span>
+          <button onClick={onClose} disabled={busy} style={{ marginLeft:'auto', padding:'8px 16px', border:'1px solid #E2E8F0', borderRadius:8, background:'white', fontSize:12, cursor:'pointer' }}>Cancel</button>
+          <button data-recode-save onClick={submit} disabled={busy || !picked.length} style={{ padding:'8px 18px', border:'none', borderRadius:8, background:picked.length?'#1D4ED8':'#93C5FD', color:'white', fontSize:12, fontWeight:700, cursor:'pointer' }}>{busy ? 'Converting…' : `Convert ${picked.length} code${picked.length===1?'':'s'}`}</button>
         </div>
       </div>
     </div>
