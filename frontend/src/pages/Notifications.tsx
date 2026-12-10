@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { Bell, BellRing, CheckCheck, Send, AlertTriangle, Briefcase, ListTodo, Repeat, ShieldCheck, MessageSquare, X, Search, Trash2, ExternalLink, Users, Info, Clock, Inbox, Package, Wrench, HardHat, Wallet, ClipboardCheck, ChevronRight } from 'lucide-react';
+import { Bell, BellRing, CheckCheck, Send, AlertTriangle, Briefcase, ListTodo, Repeat, ShieldCheck, MessageSquare, X, Search, Trash2, ExternalLink, Users, Info, Clock, Inbox, Package, Wrench, HardHat, Wallet, ClipboardCheck, ChevronRight, Cog, Tags, TrendingDown } from 'lucide-react';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { notifChanged, ALERT_KEY, desktopAlertsOn, useNotifSummary } from '../utils/notifStore';
@@ -91,7 +91,7 @@ export default function Notifications() {
 // ────────────────────────── team requests (Manager / Deputy) ──────────────────────────
 // Everything the team has raised that waits for the Manager / Deputy, read live from each module.
 // Click a request to open it on its own page and continue there (approve / reject / hand over).
-interface TR { type: 'gatepass' | 'material' | 'tool' | 'damage' | 'selfaudit' | 'ppe' | 'budget'; refId: string; no: string; title: string; detail: string; who: string; at: string; urgent: boolean; link: string }
+interface TR { type: 'gatepass' | 'material' | 'tool' | 'damage' | 'selfaudit' | 'ppe' | 'budget' | 'spareissue' | 'sparecat' | 'lowstock'; refId: string; no: string; title: string; detail: string; who: string; at: string; urgent: boolean; link: string }
 const RT: Record<TR['type'], { label: string; icon: React.ReactNode; c: string; page: string }> = {
   gatepass:  { label: 'Gate pass',        icon: <ShieldCheck size={14}/>,    c: '#15803D', page: 'Service & Gate Pass' },
   material:  { label: 'Material request', icon: <Package size={14}/>,        c: '#2563EB', page: 'Material Request' },
@@ -100,6 +100,9 @@ const RT: Record<TR['type'], { label: string; icon: React.ReactNode; c: string; 
   selfaudit: { label: 'Tool self-audit',  icon: <ClipboardCheck size={14}/>, c: '#0F766E', page: 'Tool Custody' },
   ppe:       { label: 'PPE request',      icon: <HardHat size={14}/>,        c: '#C2410C', page: 'Safety · PPE' },
   budget:    { label: 'Budget',           icon: <Wallet size={14}/>,         c: '#1D4ED8', page: 'Budget' },
+  spareissue:{ label: 'Spare issue slip', icon: <Cog size={14}/>,            c: '#EA580C', page: 'Spare Consumption' },
+  lowstock:  { label: 'Minimum stock',    icon: <TrendingDown size={14}/>,   c: '#B91C1C', page: 'Spare Inventory' },
+  sparecat:  { label: 'Spare category',   icon: <Tags size={14}/>,           c: '#A16207', page: 'Spare Inventory' },
 };
 function Requests() {
   const nav = useNavigate();
