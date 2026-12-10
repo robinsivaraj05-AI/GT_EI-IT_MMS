@@ -113,9 +113,17 @@ toolRouter.post('/audit-sessions', async (req, res) => {
   const auditDate = String(req.body?.auditDate || ''), auditor = String(req.body?.auditor || '').trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(auditDate) || auditDate.slice(0, 7) !== month) return res.status(400).json({ message: 'Select the audit date (within the audit month)' });
   if (!auditor) return res.status(400).json({ message: 'Select who did the audit' });
-  // tools with no stock left are not audited (they sit in the Tools Master "Zero stock / history" tab)
+  // Same rule as the Tools Master list: a tool is audited while the store still owns a unit of it or a returnable
+  // unit is out. Units given as PERMANENT custody (shift kit) have left the store for good — a tool whose every unit
+  // is in permanent custody (or with no stock left) sits in "Zero stock / history" and is not audited.
   const open: any[] = await ToolLoan.find({ status: 'Issued' }).lean();
-  const tools: any[] = (await Tool.find().lean() as any[]).filter(t => (Number(t.quantity) || 0) > 0 || open.some(l => l.toolId === String(t._id)));
+  const tools: any[] = (await Tool.find().lean() as any[]).filter(t => {
+    const id = String(t._id), q = Number(t.quantity) || 0;
+    const mine = open.filter(l => l.toolId === id);
+    const issued = mine.reduce((n, l) => n + (Number(l.quantity) || 0), 0);
+    const perm = Math.min(q, mine.filter(l => l.handover === 'Permanent').reduce((n, l) => n + (Number(l.quantity) || 0), 0));
+    return q - perm > 0 || issued - perm > 0;
+  });
   const live = new Set(tools.map(t => String(t._id)));
   const marks: any[] = (await ToolAudit.find({ month }).lean() as any[]).filter(m => live.has(m.toolId));
   const done = new Set(marks.map(m => m.toolId));
