@@ -250,18 +250,17 @@ export default function OutsourceReport() {
 
     const drawHeader = (title: string, sub: string) => {
       doc.setFillColor(15, 118, 110);
-      doc.rect(0, 0, W, 36, 'F');
+      doc.rect(0, 0, W, 22, 'F');                       // slim heading band
       if (logoB64) {
         doc.setFillColor(255, 255, 255);
-        doc.rect(W - 76, 2, 74, 32, 'F');
-        doc.addImage(logoB64, 'PNG', W - 74, 5, 70, 14, undefined, 'FAST');
+        doc.rect(W - 66, 2.5, 63, 17, 'F');
+        doc.addImage(logoB64, 'PNG', W - 63, 5, 57, 11.4, undefined, 'FAST');
       }
       doc.setTextColor(255, 255, 255);
-      doc.setFontSize(14); doc.setFont('helvetica', 'bold');
-      doc.text(title, 14, 14);
-      doc.setFontSize(9); doc.setFont('helvetica', 'normal');
-      doc.text(sub, 14, 21);
-      doc.text(`Generated: ${today}`, 14, 28);
+      doc.setFontSize(13); doc.setFont('helvetica', 'bold');
+      doc.text(title, 14, 10);
+      doc.setFontSize(8.5); doc.setFont('helvetica', 'normal');
+      doc.text(`${sub}   ·   Generated: ${today}`, 14, 16.5);
     };
 
     // ── Page 1: Cover + Manpower Summary ──────────────────────────────────
@@ -270,28 +269,28 @@ export default function OutsourceReport() {
     // Info block
     doc.setTextColor(30, 41, 59);
     doc.setFillColor(240, 253, 250);
-    doc.rect(0, 36, W, 22, 'F');
+    doc.rect(0, 22, W, 17, 'F');
     doc.setFontSize(9); doc.setFont('helvetica','bold');
-    doc.text('CONTRACT:', 14, 45);
-    doc.text('CONTRACTOR:', 14, 52);
+    doc.text('CONTRACT:', 14, 29);
+    doc.text('CONTRACTOR:', 14, 35);
     doc.setFont('helvetica','normal');
-    doc.text(contractLabel, 48, 45);
-    doc.text(companyLabel,  48, 52);
+    doc.text(contractLabel, 48, 29);
+    doc.text(companyLabel,  48, 35);
     doc.setFont('helvetica','bold');
-    doc.text('PERIOD:', W/2, 45);
-    doc.text('TOTAL COST:', W/2, 52);
+    doc.text('PERIOD:', W/2, 29);
+    doc.text('TOTAL COST:', W/2, 35);
     doc.setFont('helvetica','normal');
-    doc.text(label, W/2 + 28, 45);
+    doc.text(label, W/2 + 28, 29);
     doc.setTextColor(15,118,110);
     doc.setFontSize(11); doc.setFont('helvetica','bold');
-    doc.text(`AED ${fmt(grandTotal)}`, W/2 + 28, 52);
+    doc.text(`AED ${fmt(grandTotal)}`, W/2 + 28, 35);
 
     // Summary figures
     doc.setFontSize(8); doc.setTextColor(100,116,139); doc.setFont('helvetica','normal');
-    doc.text(`Work Entries: ${rows.length}   |   Total Man-Days: ${totalPersons}   |   Workers: ${workerSummary.length}`, 14, 63);
+    doc.text(`Work Entries: ${rows.length}   |   Total Man-Days: ${totalPersons}   |   Workers: ${workerSummary.length}`, 14, 45);
 
     // Contract-wise breakdown (if all contracts)
-    let startY = 68;
+    let startY = 51;
     if (!selectedId && contractGroups.length > 1) {
       autoTable(doc, {
         startY,
@@ -323,16 +322,9 @@ export default function OutsourceReport() {
       margin: { left: 14, right: 14 }, theme: 'grid',
     });
 
-    // Signature block on page 1
-    const sigY = (doc as any).lastAutoTable.finalY + 16;
-    if (sigY < doc.internal.pageSize.getHeight() - 30) {
-      doc.setDrawColor(203,213,225); doc.setLineWidth(0.3);
-      doc.line(14, sigY, 90, sigY);
-      doc.line(W-90, sigY, W-14, sigY);
-      doc.setFontSize(8); doc.setTextColor(100,116,139); doc.setFont('helvetica','normal');
-      doc.text('Prepared by (E&I Dept.)', 14, sigY+5);
-      doc.text('Approved by (Finance)', W-90, sigY+5);
-    }
+    // The e-signature (when chosen at download) goes here, once — under the manpower list on page 1.
+    // No empty "Prepared by / Approved by" lines.
+    (doc as any).__signAt = { page: doc.getNumberOfPages(), y: (doc as any).lastAutoTable.finalY + 8 };
 
     // ── Page 2: Detailed Work Records ─────────────────────────────────────
     doc.addPage();
@@ -368,7 +360,7 @@ export default function OutsourceReport() {
     });
 
     autoTable(doc, {
-      startY: 42,
+      startY: 28,
       head: [['Date','Contract','PO No.','Work Type','Worker Name','Age','Designation','Hrs','Rate','Cost (AED)','Status']],
       body: detailBody,
       foot: [['','','','',`${totalPersons} man-days`,'','','','TOTAL','AED '+fmt(grandTotal),'']],
