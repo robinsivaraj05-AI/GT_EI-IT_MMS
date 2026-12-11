@@ -21,6 +21,9 @@ const SafetyItemSchema = new Schema({
   // RFQ raised for re-ordering (minimum stock reached); cleared when stock is received above the minimum
   rfqId: { type: String, default: '' }, rfqNo: { type: String, default: '' }, rfqAt: { type: Date },
   createdBy: { type: String, default: '' },
+  // own photo (small JPEG data URL, added by the Manager / Deputy) — else the app shows the standard photo of the model no.
+  photo:     { type: String, default: '' },
+  photoAt:   { type: Date },
 }, { timestamps: true });
 
 const SafetyTxnSchema = new Schema({
@@ -75,3 +78,5 @@ const SafetySlipSchema = new Schema({
 export const SafetyItem = mongoose.model('SafetyItem', SafetyItemSchema);
 export const SafetyTxn = mongoose.model('SafetyTxn', SafetyTxnSchema);
 export const SafetySlip = mongoose.model('SafetySlip', SafetySlipSchema);
+// one-time jobs already done in this database (e.g. the stock received on 01 Jan 2026)
+export const SafetyFlag = mongoose.model('SafetyFlag', new Schema({ key: { type: String, required: true, unique: true }, at: { type: Date, default: Date.now }, note: { type: String, default: '' } }));

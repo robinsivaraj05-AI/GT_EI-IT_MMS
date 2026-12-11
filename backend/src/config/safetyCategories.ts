@@ -59,3 +59,11 @@ export const STANDARD_SAFETY: [string, string, string, string, string, string, n
   ['SAFETY SIGNAGE & BARRICADE', 'Barricade tape "DANGER — HIGH VOLTAGE", red / white', '', '', '', 'Roll', 2, false],
   ['SAFETY SIGNAGE & BARRICADE', 'Sign "DANGER — MEN AT WORK, DO NOT SWITCH ON", hanging', '', '', '', 'Nos', 4, false],
 ];
+
+// Stock received on 01 Jan 2026 against the Belfast quotation QTAA250079 — the first 27 lines of STANDARD_SAFETY, same order.
+// Added to the stock once (the first time Safety Stock is opened); quantities only — unit prices are entered in the app.
+export const RECEIPT_2026_01_01 = {
+  key: 'receipt-2026-01-01-QTAA250079', date: '2026-01-01', refNo: 'QTAA250079',
+  supplier: 'Belfast Instrumentation & Control Equipments LLC',
+  qty: [30, 50, 30, 10, 10, 10, 10, 50, 50, 20, 30, 20, 30, 50, 50, 5, 5, 5, 5, 2, 300, 300, 300, 200, 100, 4, 5],
+};
