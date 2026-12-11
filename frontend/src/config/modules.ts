@@ -60,3 +60,37 @@ export function roleForPage(role: UserRole | undefined, path: string): UserRole 
   if (L === 1 && role !== 'guest') return 'guest';
   return role;
 }
+
+// ── Access levels (User Logins → Access level) — keep in step with backend/src/config/accessLevels.ts ──
+export const LEVEL_ORDER = ['deputy', 'asst_mgr', 'engineer', 'team', 'guest', 'user'] as const;
+export type LevelKey = typeof LEVEL_ORDER[number];
+// Pages of each module (sub-modules), as in the sidebar — a level can hide single pages
+export const MODULE_PAGES: Record<string, [string, string][]> = {
+  tasks:      [['/tasks/engineer', 'Engineer Tasks']],
+  jobs:       [['/job-tracker', 'Job Tracker'], ['/logbook', 'Daily Logbook']],
+  material:   [['/material-requests', 'Material Request']],
+  tools:      [['/tools-log', 'Tools Log'], ['/tools-master', 'Tools Master'], ['/tool-custody', 'Tool Custody']],
+  assets:     [['/assets', 'Asset Management'], ['/machines', 'Master Data'], ['/calibration', 'Calibration'], ['/amc', 'AMC Management']],
+  spares:     [['/spare-parts', 'Spare Inventory'], ['/spare-requests', 'Spare Requests'], ['/spare-consumption', 'Spare Consumption']],
+  loadcard:   [['/energy', 'Area Load Card'], ['/energy/consumption', 'Consumption & Costing'], ['/energy/hv-load', 'HV Load Card'], ['/energy/lv-load', 'LV Load Card'], ['/energy/bom', 'Electrical BOM'], ['/utility', 'Utility Monitoring']],
+  projects:   [['/projects', 'Projects']],
+  safety:     [['/safety', 'Safety Module'], ['/safety/ppe', 'PPE Requests'], ['/safety/stock', 'Safety Stock'], ['/shutdown', 'Shutdown Plan']],
+  employees:  [['/employees', 'Employee Profile'], ['/manpower', 'Shift & Skills'], ['/training', 'Training']],
+  attendance: [['/attendance', 'Attendance'], ['/org-chart', 'Org Chart'], ['/org-chart/summary', 'Team Summary']],
+  outsource:  [['/contractor/contracts', 'Contract Master'], ['/contractor/entry', 'Work Entry'], ['/contractor/report', 'Cost Report']],
+  rental:     [['/rental/equipment', 'Equipment Master'], ['/rental/entry', 'Work Entry'], ['/rental/accessories', 'Accessories'], ['/rental/report', 'Cost Report']],
+  purchase:   [['/purchase/rfq', 'RFQ Management'], ['/purchase/po', 'PO Follow-up'], ['/purchase/followup', 'Purchase Status'], ['/purchase/costing', 'Purchase Costing'], ['/purchase/service', 'Service & Gate Pass']],
+  finance:    [['/budget', 'Budget'], ['/vendors', 'Vendors'], ['/finance/costing', 'Costing'], ['/finance/ei-pur-report', 'PUR Report']],
+  iso:        [['/iso', 'ISO Dashboard'], ['/iso/9001', 'ISO 9001'], ['/iso/14001', 'ISO 14001'], ['/iso/45001', 'ISO 45001'], ['/quality', 'Audits & NCR / CAPA']],
+  reports:    [['/reports', 'Reports']],
+};
+const ALL_PAGES = Object.values(MODULE_PAGES).flat().map(([p]) => p);
+/** is `path` hidden by these hidden pages? The most specific page wins (hiding /safety does not hide /safety/ppe). */
+export function pageHiddenByLevel(path: string, hidden: string[] | undefined): boolean {
+  if (!hidden?.length) return false;
+  const best = ALL_PAGES.filter(p => under(path, p)).sort((a, b) => b.length - a.length)[0];
+  return !!best && hidden.includes(best);
+}
+let hiddenNow: string[] = [];
+export const setHiddenPages = (h: string[] | undefined) => { hiddenNow = Array.isArray(h) ? h : []; };
+export const myHiddenPages = () => hiddenNow;

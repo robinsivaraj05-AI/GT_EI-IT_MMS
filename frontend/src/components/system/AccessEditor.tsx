@@ -5,7 +5,7 @@ import { LEVELS, LEVEL_HELP } from '../../config/modules';
 
 // User Logins → module access per login (Super Admin edits; Manager / Deputy can view)
 export interface AccessGrant { module: string; level: number; until?: string | null; note?: string; by?: string; at?: string | null }
-export interface AccessUser { id: string; name: string; loginId: string; role: string; isSuperAdmin?: boolean; access?: AccessGrant[] }
+export interface AccessUser { id: string; name: string; loginId: string; role: string; isSuperAdmin?: boolean; access?: AccessGrant[]; accessLevel?: string; levelKey?: string }
 interface ModInfo { key: string; label: string; group: string; defaults: Record<string, number> }
 
 const LV_C: [string, string, string][] = [   // bg, border, text per level
@@ -24,16 +24,16 @@ export function useAccessModules() {
   useEffect(() => { if (!cache) apiFetch('/api/users/access/modules').then((r: any) => { cache = r; setM(r); }).catch(() => {}); }, []);
   return m;
 }
-export const LevelChip = ({ level, custom, until }: { level: number; custom?: boolean; until?: string | null }) => {
+export const LevelChip = ({ level, custom, until, byLevel }: { level: number; custom?: boolean; until?: string | null; byLevel?: boolean }) => {
   const [bg, bd, c] = LV_C[level] || LV_C[0];
-  return <span title={`${LEVELS[level]}${custom ? ' — set for this login' : ' — role default'}${until ? ` until ${fmtD(until)}` : ''}`}
-    style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: '1px 6px', borderRadius: 6, fontSize: 10.5, fontWeight: 800, background: bg, color: c, border: `1.5px ${custom ? 'solid' : 'dashed'} ${custom ? c : bd}`, whiteSpace: 'nowrap' }}>
+  return <span title={`${LEVELS[level]}${custom ? ' — special case for this login' : byLevel ? ' — from its access level' : ' — role default'}${until ? ` until ${fmtD(until)}` : ''}`}
+    style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: '1px 6px', borderRadius: 6, fontSize: 10.5, fontWeight: 800, background: bg, color: c, border: custom ? `2px solid ${c}` : byLevel ? `1px solid ${bd}` : `1.5px dashed ${bd}`, whiteSpace: 'nowrap' }}>
     {SHORT[level]}{until && <Clock size={9}/>}
   </span>;
 };
 
 type Row = { level: string; until: string; note: string };
-export function AccessModal({ u, canEdit, onClose, onSaved }: { u: AccessUser; canEdit: boolean; onClose: () => void; onSaved: (u: any) => void }) {
+export function AccessModal({ u, canEdit, onClose, onSaved, base, baseLabel }: { u: AccessUser; canEdit: boolean; onClose: () => void; onSaved: (u: any) => void; base?: Record<string, number>; baseLabel?: string }) {
   const info = useAccessModules();
   const init = () => Object.fromEntries((info?.modules || []).map(m => { const g = (u.access || []).find(x => x.module === m.key && isActive(x));
     return [m.key, { level: g ? String(g.level) : '', until: g?.until ? ymd(g.until) : '', note: g?.note || '' }]; })) as Record<string, Row>;
@@ -76,15 +76,15 @@ export function AccessModal({ u, canEdit, onClose, onSaved }: { u: AccessUser; c
         </div>}
         {!info ? <div style={{ padding: 20, color: '#64748B' }}>Loading modules…</div> : (
           <table className="data-table" style={{ fontSize: 12, width: '100%' }}>
-            <thead><tr><th>Module</th><th style={{ width: 140 }}>Role default</th><th style={{ width: 220 }}>Access for this login</th><th style={{ width: 150 }}>Until (optional)</th><th>Note</th></tr></thead>
+            <thead><tr><th>Module</th><th style={{ width: 160 }}>{base ? `Level: ${baseLabel || ''}` : 'Role default'}</th><th style={{ width: 220 }}>Access for this login</th><th style={{ width: 150 }}>Until (optional)</th><th>Note</th></tr></thead>
             <tbody>{groups.map(([g, mods]) => [
               <tr key={g}><td colSpan={5} style={{ background: '#F8FAFC', fontSize: 10.5, fontWeight: 800, color: '#64748B', textTransform: 'uppercase', letterSpacing: 0.5 }}>{g}</td></tr>,
-              ...mods.map(m => { const r = rows[m.key] || { level: '', until: '', note: '' }, def = m.defaults[u.role] ?? 0, set_ = r.level !== '';
+              ...mods.map(m => { const r = rows[m.key] || { level: '', until: '', note: '' }, def = base ? (base[m.key] ?? 0) : (m.defaults[u.role] ?? 0), set_ = r.level !== '';
                 return <tr key={m.key} style={{ background: set_ ? '#FAFAFF' : undefined }}>
                   <td style={{ fontWeight: 600, color: '#1E293B' }}>{m.label}</td>
                   <td style={{ whiteSpace: 'nowrap' }}><LevelChip level={def}/> <span style={{ fontSize: 11, color: '#64748B' }}>{LEVELS[def]}</span></td>
                   <td><select disabled={!canEdit} style={{ ...sel, fontWeight: set_ ? 700 : 400, borderColor: set_ ? LV_C[Number(r.level)][2] : '#CBD5E1' }} value={r.level} onChange={e => set(m.key, { level: e.target.value, ...(e.target.value === '' ? { until: '' } : {}) })}>
-                    <option value="">Role default ({LEVELS[def]})</option>{LEVELS.map((l, i) => <option key={l} value={i}>{l}</option>)}</select></td>
+                    <option value="">{base ? 'Level' : 'Role default'} ({LEVELS[def]})</option>{LEVELS.map((l, i) => <option key={l} value={i}>{l}</option>)}</select></td>
                   <td><input type="date" disabled={!canEdit || !set_} min={today()} value={r.until} onChange={e => set(m.key, { until: e.target.value })} style={{ ...sel, opacity: set_ ? 1 : 0.4 }} title="After this day the role default applies again"/></td>
                   <td><input disabled={!canEdit || !set_} value={r.note} maxLength={200} onChange={e => set(m.key, { note: e.target.value })} placeholder={set_ ? 'e.g. profile update work' : ''} style={{ ...sel, opacity: set_ ? 1 : 0.4 }}/></td>
                 </tr>; }),
@@ -108,7 +108,7 @@ export function AccessModal({ u, canEdit, onClose, onSaved }: { u: AccessUser; c
 }
 
 // All logins × all modules at a glance
-export function AccessMatrix({ users, onOpen }: { users: AccessUser[]; onOpen: (u: AccessUser) => void }) {
+export function AccessMatrix({ users, onOpen, levels }: { users: AccessUser[]; onOpen: (u: AccessUser) => void; levels?: Record<string, { modules: Record<string, number> }> }) {
   const info = useAccessModules();
   if (!info) return <div style={{ padding: 30, textAlign: 'center', color: '#64748B' }}>Loading…</div>;
   return (
@@ -121,11 +121,12 @@ export function AccessMatrix({ users, onOpen }: { users: AccessUser[]; onOpen: (
         <tbody>{users.map(u => (
           <tr key={u.id} onClick={() => !u.isSuperAdmin && onOpen(u)} style={{ cursor: u.isSuperAdmin ? 'default' : 'pointer' }}>
             <td style={{ position: 'sticky', left: 0, background: '#fff', padding: '6px 12px', borderBottom: '1px solid #F1F5F9' }}><div style={{ fontWeight: 700, color: '#1E293B' }}>{u.name}</div><div style={{ fontSize: 10.5, color: '#94A3B8' }}>{u.isSuperAdmin ? 'Super Admin — full access' : u.loginId}</div></td>
-            {info.modules.map(m => { const g = (u.access || []).find(x => x.module === m.key && isActive(x)); const lv = u.isSuperAdmin ? 4 : g ? Number(g.level) : (m.defaults[u.role] ?? 0);
-              return <td key={m.key} style={{ textAlign: 'center', padding: '6px 2px', borderBottom: '1px solid #F1F5F9' }}><LevelChip level={lv} custom={!!g} until={g?.until}/></td>; })}
+            {info.modules.map(m => { const g = (u.access || []).find(x => x.module === m.key && isActive(x)); const fromLevel = !g && !u.isSuperAdmin && u.role !== 'manager' && !!u.levelKey && levels?.[u.levelKey]?.modules[m.key] !== undefined;
+              const lv = u.isSuperAdmin ? 4 : g ? Number(g.level) : fromLevel ? Number(levels![u.levelKey!].modules[m.key]) : (m.defaults[u.role] ?? 0);
+              return <td key={m.key} style={{ textAlign: 'center', padding: '6px 2px', borderBottom: '1px solid #F1F5F9' }}><LevelChip level={lv} custom={!!g} byLevel={fromLevel} until={g?.until}/></td>; })}
           </tr>))}</tbody>
       </table>
-      <div style={{ fontSize: 11, color: '#64748B', padding: '8px 12px' }}>Solid border = set for this login by the Super Admin · dashed = role default · <span style={{ whiteSpace: 'nowrap' }}><Clock size={10} style={{ display: 'inline-block', verticalAlign: -1 }}/> = temporary (end date)</span> · R = Read · R+W = Read &amp; Write · Full = Delete (everything). Click a login to open its access.</div>
+      <div style={{ fontSize: 11, color: '#64748B', padding: '8px 12px' }}>Bold border = special case for this login (Super Admin) · thin border = from its access level · dashed = role default · <span style={{ whiteSpace: 'nowrap' }}><Clock size={10} style={{ display: 'inline-block', verticalAlign: -1 }}/> = temporary (end date)</span> · R = Read · R+W = Read &amp; Write · Full = Delete (everything). Click a login to open its access.</div>
     </div>
   );
 }

@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useRef, useCallb
 import type { User, UserRole } from '../types';
 import { mockUser } from '../data/mockData';
 import { TOKEN_KEY, UNAUTHORIZED_EVENT } from '../utils/authFetch';
-import { setAccessGrants } from '../config/modules';
+import { setAccessGrants, setHiddenPages } from '../config/modules';
 
 interface AuthContextType {
   user: User | null;
@@ -67,7 +67,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const stored = sessionStorage.getItem('mms_user');
     const expiry = parseInt(sessionStorage.getItem('mms_expiry') || '0', 10);
     if (stored && sessionStorage.getItem(TOKEN_KEY) && Date.now() < expiry) {
-      try { const u = JSON.parse(stored); setAccessGrants(u.access); setUser(u); } catch { sessionStorage.clear(); }
+      try { const u = JSON.parse(stored); setAccessGrants(u.access); setHiddenPages(u.hiddenPages); setUser(u); } catch { sessionStorage.clear(); }
     } else {
       // Stale or expired — clear everything so user must re-authenticate
       sessionStorage.removeItem('mms_user');
@@ -89,7 +89,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!res.ok || !data.token) {
         return data.message || (res.status >= 500 ? 'Server is starting up — please try again in a moment.' : 'Invalid email or password.');
       }
-      const su = data.user as { name: string; email: string; role: UserRole; department: string; employeeId: string; mustChangePassword?: boolean; isSuperAdmin?: boolean; access?: User['access'] };
+      const su = data.user as { name: string; email: string; role: UserRole; department: string; employeeId: string; mustChangePassword?: boolean; isSuperAdmin?: boolean; access?: User['access']; accessLevel?: string; hiddenPages?: string[] };
       // Restore any profile fields the user saved in a previous session
       let saved: Partial<User> = {};
       try {
@@ -108,8 +108,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         mustChangePassword: !!su.mustChangePassword,
         isSuperAdmin: !!su.isSuperAdmin,
         access: su.access || [],
+        accessLevel: su.accessLevel || '',
+        hiddenPages: su.hiddenPages || [],
       };
-      setAccessGrants(u.access);
+      setAccessGrants(u.access); setHiddenPages(u.hiddenPages);
       sessionStorage.setItem(TOKEN_KEY, data.token);
       sessionStorage.setItem('mms_user', JSON.stringify(u));
       sessionStorage.setItem('mms_expiry', String(Date.now() + INACTIVITY_MS));
@@ -133,12 +135,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const r = await fetch('/api/auth/me');
         if (!r.ok || stop) return;
         const me = await r.json();
-        setAccessGrants(me.access);
+        setAccessGrants(me.access); setHiddenPages(me.hiddenPages);
         setUser(prev => {
           if (!prev) return prev;
-          const same = prev.role === me.role && !!prev.isSuperAdmin === !!me.isSuperAdmin && JSON.stringify(prev.access || []) === JSON.stringify(me.access || []);
+          const same = prev.role === me.role && !!prev.isSuperAdmin === !!me.isSuperAdmin && JSON.stringify(prev.access || []) === JSON.stringify(me.access || [])
+            && (prev.accessLevel || '') === (me.accessLevel || '') && JSON.stringify(prev.hiddenPages || []) === JSON.stringify(me.hiddenPages || []);
           if (same) return prev;
-          const next = { ...prev, role: me.role, isSuperAdmin: !!me.isSuperAdmin, access: me.access || [] };
+          const next = { ...prev, role: me.role, isSuperAdmin: !!me.isSuperAdmin, access: me.access || [], accessLevel: me.accessLevel || '', hiddenPages: me.hiddenPages || [] };
           sessionStorage.setItem('mms_user', JSON.stringify(next));
           return next;
         });

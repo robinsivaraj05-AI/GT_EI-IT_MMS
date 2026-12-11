@@ -3,21 +3,26 @@ import jwt from 'jsonwebtoken';
 import User, { IUser } from '../models/User';
 import { authenticate, authorize, jwtSecret } from '../middleware/auth';
 import { logActivity } from '../middleware/activityLog';
-import { activeGrants } from '../config/modules';
+import { effectiveAccess } from '../services/accessLevels';
 
 const router = Router();
 const JWT_EXPIRES = '12h';
 
 // name/email ride along so the activity log can say who made a change
 const sign = (u: IUser) => jwt.sign({ id: String(u._id), role: u.role, name: u.name, email: u.email, v: u.tokenVersion || 0 }, jwtSecret(), { expiresIn: JWT_EXPIRES });
-const publicUser = (u: IUser) => ({
-  id: String(u._id), name: u.name, email: u.email, role: u.role,
-  department: u.department, employeeId: u.employeeId, shift: u.shift, phone: u.phone,
-  mustChangePassword: !!u.mustChangePassword,
-  isSuperAdmin: !!(u as any).isSuperAdmin,
-  // per-login module access that is in force now (the app shows / hides pages and buttons with it)
-  access: activeGrants((u as any).access).map(g => ({ module: g.module, level: Number(g.level) || 0, until: g.until || null })),
-});
+const publicUser = async (u: IUser) => {
+  const eff = await effectiveAccess(u);
+  return {
+    id: String(u._id), name: u.name, email: u.email, role: u.role,
+    department: u.department, employeeId: u.employeeId, shift: u.shift, phone: u.phone,
+    mustChangePassword: !!u.mustChangePassword,
+    isSuperAdmin: !!(u as any).isSuperAdmin,
+    // module access in force now: own special cases + the access level (the app shows / hides pages and buttons with it)
+    access: eff.access.map(g => ({ module: g.module, level: Number(g.level) || 0, until: g.until || null, ...(g.byLevel ? { byLevel: true } : {}) })),
+    accessLevel: eff.levelKey,
+    hiddenPages: eff.hiddenPages,
+  };
+};
 
 // ── Simple brute-force protection: 10 failed logins per IP+email per 15 min ──
 const FAIL_LIMIT = 10, FAIL_WINDOW_MS = 15 * 60 * 1000;
@@ -52,7 +57,7 @@ router.post('/login', async (req: Request, res: Response) => {
     failures.delete(key);
     try { user.lastLoginAt = new Date(); await user.save(); } catch { /* not critical */ }
     logActivity({ userId: String(user._id), role: user.role, userName: `${user.name} (${user.email})`, module: 'Login & Users', action: 'Login', path: '/api/auth/login', method: 'POST' });
-    res.json({ token: sign(user), user: publicUser(user) });
+    res.json({ token: sign(user), user: await publicUser(user) });
   } catch {
     res.status(500).json({ message: 'Server error' });
   }
@@ -65,7 +70,7 @@ router.use(authenticate);
 router.get('/me', async (req: Request, res: Response) => {
   const user = await User.findById((req as any).user.id);
   if (!user || !user.isActive) return res.status(401).json({ message: 'Account not found or disabled' });
-  res.json(publicUser(user));
+  res.json(await publicUser(user));
 });
 
 // POST /api/auth/change-password
@@ -81,7 +86,7 @@ router.post('/change-password', async (req: Request, res: Response) => {
   user.mustChangePassword = false;
   await user.save();
   logActivity({ userId: String(user._id), role: user.role, userName: `${user.name} (${user.email})`, module: 'Login & Users', action: 'Password changed', path: '/api/auth/change-password', method: 'POST' });
-  res.json({ message: 'Password changed', user: publicUser(user) });
+  res.json({ message: 'Password changed', user: await publicUser(user) });
 });
 
 // POST /api/auth/register — Manager and Deputy Manager only (was open to anyone)
@@ -92,7 +97,7 @@ router.post('/register', authorize('manager', 'deputy_manager'), async (req: Req
     if (existing) return res.status(400).json({ message: 'Email already registered' });
     const user = await User.create({ name, email, password, role, department, employeeId, mustChangePassword: true });
     logActivity({ userId: (req as any).user?.id, role: (req as any).user?.role, module: 'Login & Users', action: 'User added', item: `${name} (${email}) — ${role}`, path: '/api/auth/register', method: 'POST' });
-    res.status(201).json({ user: publicUser(user) });
+    res.status(201).json({ user: await publicUser(user) });
   } catch (err: any) {
     res.status(400).json({ message: err.message });
   }
