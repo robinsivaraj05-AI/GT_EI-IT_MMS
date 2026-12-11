@@ -24,6 +24,8 @@ const SafetyItemSchema = new Schema({
   // own photo (small JPEG data URL, added by the Manager / Deputy) — else the app shows the standard photo of the model no.
   photo:     { type: String, default: '' },
   photoAt:   { type: Date },
+  priceRef:  { type: String, default: '' },        // where the unit price came from (price list / quotation no.)
+  priceAt:   { type: Date },
 }, { timestamps: true });
 
 const SafetyTxnSchema = new Schema({
