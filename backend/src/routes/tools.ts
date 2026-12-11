@@ -22,6 +22,20 @@ async function who(req: Request): Promise<string> {
   if (u.name) return `${u.name} (${u.email})`;
   try { const x: any = await User.findById(u.id); return x ? `${x.name} (${x.email})` : 'Unknown'; } catch { return 'Unknown'; }
 }
+// Team member / older "User" login (role guest, not on the Guest "view all" level): sees and asks only for its own tools.
+// Returns who they are, or null for everyone else (Engineer, Assistant Manager, Deputy, Manager, Guest view-all).
+const baseRoleOf = (req: Request) => (req as any).user?.baseRole || (req as any).user?.role;
+const isGuestLogin = (req: Request) => baseRoleOf(req) === 'guest';
+async function ownOnly(req: Request): Promise<{ id: string; empId: string; name: string } | null> {
+  if (!isGuestLogin(req)) return null;
+  const u = (req as any).user || {};
+  let x: any = null; try { x = await User.findById(u.id); } catch { /* token only */ }
+  if (x?.accessLevel === 'guest') return null;
+  return { id: String(u.id || ''), empId: String(x?.employeeId || ''), name: String(x?.name || u.name || '') };
+}
+const ownKey = (s: string) => String(s || '').toLowerCase().replace(/^\s*(mr|mrs|ms|miss|dr)\b\.?/, '').replace(/[^a-z]/g, '');
+const isOwn = (me: { empId: string; name: string }, empId?: string, name?: string) =>
+  (!!me.empId && !!empId && me.empId === empId) || (!!me.name && !!name && ownKey(me.name) === ownKey(name));
 const pick = (b: any, keys: string[]) => Object.fromEntries(keys.filter(k => b?.[k] !== undefined).map(k => [k, b[k]]));
 const today = () => new Date().toISOString().slice(0, 10);
 // quantity of a register tool that is out right now
@@ -284,13 +298,22 @@ async function nextNo(model: any, field: string, prefix: string): Promise<string
   return `${prefix}-${year}-${String(n).padStart(3, '0')}`;
 }
 
-loanRouter.get('/', async (_req, res) => {
-  res.json((await ToolLoan.find().sort({ createdAt: -1 }).lean()).map(out));
+loanRouter.get('/', async (req, res) => {
+  const me = await ownOnly(req);
+  const rows: any[] = await ToolLoan.find().sort({ createdAt: -1 }).lean();
+  res.json((me ? rows.filter(l => l.recordedById === me.id || (l.issuedToType === 'Employee' || !l.issuedToType) && isOwn(me, l.issuedToEmpId, l.issuedToName)) : rows).map(out));
 });
 
 // Issue a tool
 loanRouter.post('/', async (req, res) => {
   const body: any = pick(req.body, ISSUE_FIELDS);
+  // a Team member asks for a tool for themselves only: temporary, from today, the giver is filled in at approval
+  if (isGuestLogin(req)) {
+    const me = await ownOnly(req);
+    if (!me) return res.status(403).json({ message: 'Guest accounts are read-only.' });
+    Object.assign(body, { issuedToType: 'Employee', issuedToName: me.name, issuedToEmpId: me.empId, issuedToCompany: '', issuedToPhone: '',
+      handover: 'Temporary', shift: '', issueDate: today(), issuedByName: '', issuedByEmpId: '' });
+  }
   body.quantity = Number(body.quantity) || 1;
   if (body.toolId) {
     const tool: any = await Tool.findById(body.toolId).lean();
@@ -302,7 +325,7 @@ loanRouter.post('/', async (req, res) => {
   }
   if (!String(body.toolName || '').trim()) return res.status(400).json({ message: 'Select the tool' });
   if (!String(body.issuedToName || '').trim()) return res.status(400).json({ message: 'Enter who the tool is given to' });
-  if (!String(body.issuedByName || '').trim()) return res.status(400).json({ message: 'Select who is giving the tool' });
+  if (isManager(req) && !String(body.issuedByName || '').trim()) return res.status(400).json({ message: 'Select who is giving the tool' });
   body.handover = body.handover === 'Permanent' ? 'Permanent' : 'Temporary';
   if (body.handover === 'Permanent') {
     if (body.issuedToType !== 'Employee' && body.issuedToType !== undefined) return res.status(400).json({ message: 'Permanent custody is only for employees' });
@@ -362,7 +385,8 @@ loanRouter.post('/:id/decision', async (req, res) => {
   }
   const by = await who(req);
   const doc = await ToolLoan.findByIdAndUpdate(req.params.id, {
-    $set: { status: decision === 'Approved' ? 'Issued' : 'Rejected', approvedBy: by, approvedAt: new Date(), decisionComment: comment },
+    $set: { status: decision === 'Approved' ? 'Issued' : 'Rejected', approvedBy: by, approvedAt: new Date(), decisionComment: comment,
+      ...(decision === 'Approved' && !String(loan.issuedByName || '').trim() ? { issuedByName: nameOf(by) } : {}) },   // a request: the approver gives the tool
     $push: { history: { action: decision === 'Approved' ? 'Approved & issued' : 'Rejected', by, at: new Date(), comment } },
   }, { new: true });
   res.json(out(doc));
@@ -488,8 +512,10 @@ async function issueReplacement(rep: any, oldLoan: any, toolId: string, by: stri
   return { loan };
 }
 
-damageRouter.get('/', async (_req, res) => {
-  res.json((await ToolDamage.find().sort({ createdAt: -1 }).lean()).map(out));
+damageRouter.get('/', async (req, res) => {
+  const me = await ownOnly(req);
+  const rows: any[] = await ToolDamage.find().sort({ createdAt: -1 }).lean();
+  res.json((me ? rows.filter(d => d.raisedById === me.id || isOwn(me, d.employeeEmpId, d.employeeName)) : rows).map(out));
 });
 
 // Raise a damage slip — anyone who can write (the holder, an engineer, the store). Goes to Manager / Deputy for approval.
@@ -498,6 +524,10 @@ damageRouter.post('/', async (req, res) => {
   const loan: any = await ToolLoan.findById(String(b.loanId || '')).lean();
   if (!loan) return res.status(400).json({ message: 'Select the tool that is damaged' });
   if (loan.status !== 'Issued') return res.status(400).json({ message: `${loan.toolName} is not with anyone now (${String(loan.status).toLowerCase()})` });
+  if (isGuestLogin(req)) {   // a Team member reports only a tool issued to them
+    const me = await ownOnly(req);
+    if (!me || !isOwn(me, loan.issuedToEmpId, loan.issuedToName)) return res.status(403).json({ message: 'You can only report a tool issued to you' });
+  }
   const open: any = await ToolDamage.findOne({ loanId: String(loan._id), status: 'Pending' }).lean();
   if (open) return res.status(400).json({ message: `Damage slip ${open.reportNo} is already waiting for approval for this tool` });
   const cause = String(b.cause || '');
@@ -624,8 +654,10 @@ const holderMatch = (l: any, empId: string, name: string) => l.issuedToType === 
   ? (empId ? l.issuedToEmpId === empId : false) || (!l.issuedToEmpId && String(l.issuedToName).trim().toLowerCase() === name.trim().toLowerCase())
   : false;
 
-clearanceRouter.get('/', async (_req, res) => {
-  res.json((await ToolClearance.find().sort({ createdAt: -1 }).lean()).map(out));
+clearanceRouter.get('/', async (req, res) => {
+  const me = await ownOnly(req);
+  const rows: any[] = await ToolClearance.find().sort({ createdAt: -1 }).lean();
+  res.json((me ? rows.filter(c => isOwn(me, c.employeeEmpId, c.employeeName)) : rows).map(out));
 });
 
 clearanceRouter.post('/', async (req, res) => {
@@ -688,14 +720,17 @@ async function isSelf(req: Request, empId: string, name: string): Promise<boolea
   return (!!empId && !!myEmp && myEmp === empId) || (!!myName && nkey(myName) === nkey(name));
 }
 
-selfAuditRouter.get('/', async (_req, res) => {
-  res.json((await ToolSelfAudit.find().sort({ createdAt: -1 }).lean()).map(out));
+selfAuditRouter.get('/', async (req, res) => {
+  const me = await ownOnly(req);
+  const rows: any[] = await ToolSelfAudit.find().sort({ createdAt: -1 }).lean();
+  res.json((me ? rows.filter(a => a.submittedById === me.id || isOwn(me, a.employeeEmpId, a.employeeName)) : rows).map(out));
 });
 
 selfAuditRouter.post('/', async (req, res) => {
   const b = req.body || {};
   const empId = String(b.employeeEmpId || ''), name = String(b.employeeName || '').trim();
   if (!name) return res.status(400).json({ message: 'Select the employee' });
+  if (isGuestLogin(req) && !(await ownOnly(req))) return res.status(403).json({ message: 'Guest accounts are read-only.' });
   const self = await isSelf(req, empId, name);
   if (!self && !isManager(req)) return res.status(403).json({ message: 'You can only audit the tools issued to you' });
   const auditDate = /^\d{4}-\d{2}-\d{2}$/.test(String(b.auditDate || '')) ? String(b.auditDate) : today();

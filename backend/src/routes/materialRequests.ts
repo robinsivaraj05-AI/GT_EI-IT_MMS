@@ -27,6 +27,13 @@ router.get('/', async (_req, res) => {
 router.post('/', async (req, res) => {
   try {
     const body = pick(req.body);
+    // a Team member raises a request only for themselves; the Guest "view all" login can't raise one
+    const u = (req as any).user || {};
+    if ((u.baseRole || u.role) === 'guest') {
+      let x: any = null; try { x = await User.findById(u.id); } catch { /* token only */ }
+      if (!x || x.accessLevel === 'guest') return res.status(403).json({ message: 'Guest accounts are read-only.' });
+      body.employeeName = x.name; body.employeeEmpId = x.employeeId || '';
+    }
     if (!String(body.employeeName || '').trim()) return res.status(400).json({ message: 'Select the employee who needs the material' });
     if (!String(body.itemDescription || '').trim()) return res.status(400).json({ message: 'Item description is required' });
     if (!(Number(body.quantity) > 0)) return res.status(400).json({ message: 'Quantity must be more than 0' });

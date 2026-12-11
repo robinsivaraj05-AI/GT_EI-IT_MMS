@@ -19,6 +19,7 @@ export interface User {
   access?: { module: string; level: number; until?: string | null; byLevel?: boolean }[];
   /** access level the login follows (User Logins → Access level); '' = Manager / Super Admin */
   accessLevel?: string;
+  baseRole?: UserRole;            // inside a page whose module access changes the role: the login's own role
   /** pages hidden by the access level (sidebar entry and direct link) */
   hiddenPages?: string[];
 }

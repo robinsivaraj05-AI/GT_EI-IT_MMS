@@ -30,7 +30,7 @@ interface PosGroup { position: string; slots: number; }
 const EI_POSITIONS: PosGroup[] = [
   { position:'Shift Engineer',          slots:4 },
   { position:'Junior Engineer',         slots:3 },
-  { position:'Technician',              slots:5 },
+  { position:'Team Member',              slots:5 },
   { position:'Automation Engineer',     slots:1 },
   { position:'General Shift Engineer',  slots:1 },
 ];
@@ -75,8 +75,8 @@ const initialMatrix: MatrixEmployee[] = [
   { id:'m4', name:'Mr. Mohit S Talaviya', empId:'GT035', position:'Junior Engineer',       experience:5,  isNA:false, electricalSafety:4, motorTroubleshooting:3, vfdProgramming:2, plcAutomation:2, calibration:3, servoDrive:2, industrialNetworking:2, maintenanceMgmt:3, panelTroubleshoot:3, ...IT_ZERO },
   { id:'m5', name:'Mr. Vivek Singh',      empId:'GT033', position:'Junior Engineer',       experience:4,  isNA:false, electricalSafety:4, motorTroubleshooting:3, vfdProgramming:2, plcAutomation:2, calibration:3, servoDrive:2, industrialNetworking:2, maintenanceMgmt:3, panelTroubleshoot:3, ...IT_ZERO },
   { id:'m6', name:'Mr. Ankat',            empId:'GT074', position:'Junior Engineer',       experience:3,  isNA:false, electricalSafety:4, motorTroubleshooting:3, vfdProgramming:2, plcAutomation:2, calibration:3, servoDrive:2, industrialNetworking:2, maintenanceMgmt:3, panelTroubleshoot:3, ...IT_ZERO },
-  { id:'m7', name:'Mr. Ravi Kannan',      empId:'GT046', position:'Technician',            experience:8,  isNA:false, electricalSafety:3, motorTroubleshooting:3, vfdProgramming:3, plcAutomation:2, calibration:2, servoDrive:2, industrialNetworking:2, maintenanceMgmt:3, panelTroubleshoot:3, ...IT_ZERO },
-  { id:'m8', name:'Mr. Krishna',          empId:'GT053', position:'Technician',            experience:4,  isNA:false, electricalSafety:3, motorTroubleshooting:3, vfdProgramming:3, plcAutomation:2, calibration:2, servoDrive:2, industrialNetworking:2, maintenanceMgmt:3, panelTroubleshoot:3, ...IT_ZERO },
+  { id:'m7', name:'Mr. Ravi Kannan',      empId:'GT046', position:'Team Member',            experience:8,  isNA:false, electricalSafety:3, motorTroubleshooting:3, vfdProgramming:3, plcAutomation:2, calibration:2, servoDrive:2, industrialNetworking:2, maintenanceMgmt:3, panelTroubleshoot:3, ...IT_ZERO },
+  { id:'m8', name:'Mr. Krishna',          empId:'GT053', position:'Team Member',            experience:4,  isNA:false, electricalSafety:3, motorTroubleshooting:3, vfdProgramming:3, plcAutomation:2, calibration:2, servoDrive:2, industrialNetworking:2, maintenanceMgmt:3, panelTroubleshoot:3, ...IT_ZERO },
   { id:'m9', name:'Mr. Casetro',          empId:'GT069', position:'IT Engineer',           experience:20, isNA:false, ...EI_ZERO, networkAdmin:4, serverMgmt:4, softwareSupport:5, cybersecurity:3, erpMms:5, dbMgmt:4, hwSupport:4, cloudBackup:3, itHelpdesk:5 },
 ];
 
@@ -151,7 +151,7 @@ function ShiftPicker({ value, onChange }: { value: string; onChange: (k: ShiftKe
 const EMP_SHIFT: Record<string, string> = {
   'GT26': 'A', 'GT51': 'B', 'GT62': 'C',   // Shift Engineers
   'GT33': 'A', 'GT35': 'B', 'GT74': 'C',   // Junior Engineers
-  'GT46': 'A', 'GT53': 'A',                // Technicians / Team Members
+  'GT46': 'A', 'GT53': 'A',                // Team Members
 };
 // Employee records write IDs as "GT-26", the defaults above as "GT26" — compare normalised.
 function idKey(id: string): string {
@@ -181,7 +181,7 @@ function assignShift(savedShift: string | undefined, empId: string): ShiftKey {
 const ROLE_COLORS: Record<string, string> = {
   Engineer:'#3b82f6', 'IT Engineer':'#8b5cf6',
   Manager:'#0ea5e9', 'Deputy Manager':'#0ea5e9',
-  Supervisor:'#22c55e', Technician:'#f59e0b', Helper:'#64748b',
+  Supervisor:'#22c55e', Technician:'#f59e0b', 'Team Member':'#f59e0b', Helper:'#64748b',
 };
 
 const DEPT_COLOR:  Record<string,string>  = { 'Electrical & Instrumentation':'#3b82f6', IT:'#8b5cf6' };
@@ -192,9 +192,9 @@ function guessRole(designation: string): string {
   if (d.includes('manager')) return 'Manager';
   if (d.includes('engineer')) return 'Engineer';
   if (d.includes('supervisor')) return 'Supervisor';
-  if (d.includes('tech')) return 'Technician';
+  if (d.includes('tech')) return 'Team Member';
   if (d.includes('helper') || d.includes('assist')) return 'Helper';
-  return 'Technician';
+  return 'Team Member';
 }
 
 function mapStatus(s: string): string {
@@ -204,7 +204,7 @@ function mapStatus(s: string): string {
 }
 
 const emptyEmp: Employee = {
-  id:'', empId:'', name:'', role:'Technician', department:'Electrical & Instrumentation', shift:'A',
+  id:'', empId:'', name:'', role:'Team Member', department:'Electrical & Instrumentation', shift:'A',
   status:'present', skill:'', experience:0,
   indiaPhone:'', uaePhone:'', uaeCompanyPhone:'',
   designation:'', email:'', dateOfJoining:'', nationality:'Indian',
@@ -610,7 +610,7 @@ export default function Manpower() {
             {SHIFT_DEFS.map(s => {
               const emps = employees.filter(e => e.shift === s.key);
               const engineers   = emps.filter(e => ['Engineer','IT Engineer','Manager','Deputy Manager'].includes(e.role)).length;
-              const technicians = emps.filter(e => e.role === 'Technician').length;
+              const technicians = emps.filter(e => e.role === 'Team Member' || e.role === 'Technician').length;
               return (
                 <div key={s.key} style={{ background:s.light, border:`1px solid ${s.border}`, borderTop:`3px solid ${s.color}`, borderRadius:10, padding:'12px 16px' }}>
                   <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start' }}>
@@ -625,7 +625,7 @@ export default function Manpower() {
                       <span style={{ fontWeight:700, color:s.color }}>{engineers}</span> Engineers
                     </div>
                     <div style={{ fontSize:11, color:'#475569' }}>
-                      <span style={{ fontWeight:700, color:'#f59e0b' }}>{technicians}</span> Technicians
+                      <span style={{ fontWeight:700, color:'#f59e0b' }}>{technicians}</span> Team Members
                     </div>
                   </div>
                 </div>
@@ -1001,7 +1001,7 @@ export default function Manpower() {
                 <div>
                   <label style={lbl}>Role</label>
                   <select style={inp} value={form.role} onChange={e => set('role',e.target.value)}>
-                    <option>Manager</option><option>Deputy Manager</option><option>Engineer</option><option>IT Engineer</option><option>Supervisor</option><option>Technician</option><option>Helper</option>
+                    <option>Manager</option><option>Deputy Manager</option><option>Engineer</option><option>IT Engineer</option><option>Supervisor</option><option>Team Member</option><option>Helper</option>
                   </select>
                 </div>
               </div>

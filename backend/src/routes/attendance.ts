@@ -14,8 +14,8 @@ const SEED_TEAM = [
   { empId: 'GT035', empName: 'Mr. Mohit S Talaviya', role: 'Junior Engineer',       sortOrder: 5 },
   { empId: 'GT033', empName: 'Mr. Vivek Singh',      role: 'Junior Engineer - A',  sortOrder: 6 },
   { empId: 'GT074', empName: 'Mr. Aniket',           role: 'Junior Engineer - B',  sortOrder: 7 },
-  { empId: 'GT046', empName: 'Mr. Ravi Kannan',      role: 'Technician',           sortOrder: 8 },
-  { empId: 'GT053', empName: 'Mr. Krishna',          role: 'Technician',           sortOrder: 9 },
+  { empId: 'GT046', empName: 'Mr. Ravi Kannan',      role: 'Team Member',           sortOrder: 8 },
+  { empId: 'GT053', empName: 'Mr. Krishna',          role: 'Team Member',           sortOrder: 9 },
   { empId: 'GT069', empName: 'Mr. Casetro',          role: 'IT Engineer',          sortOrder: 10 },
 ];
 
@@ -36,8 +36,9 @@ router.get('/team', async (_req, res) => {
     );
     await TeamMember.findOneAndUpdate(
       { empId: 'GT046', role: 'Junior Engineer - C' },
-      { $set: { role: 'Technician' } }
+      { $set: { role: 'Team Member' } }
     );
+    await TeamMember.updateMany({ role: 'Technician' }, { $set: { role: 'Team Member' } });   // "Technician" is now called "Team Member"
     members = await TeamMember.find().sort({ sortOrder: 1 });
 
     // Remove any team members who are now marked resigned in the Employee collection

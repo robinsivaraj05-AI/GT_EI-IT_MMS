@@ -25,12 +25,12 @@ const SEED_POSITIONS = [
   { posId:'p05', parentId:'p04', role:'Junior Shift Engineer',      team:'Team A', personName:'Mr. Vivek Surendra Singh', urgent:false, sortOrder:0, roleCategory:'Junior Engineer', recruitmentStatus:'joined'  },
   { posId:'p08', parentId:'p07', role:'Junior Shift Engineer',      team:'Team B', personName:'Mr. Mohit Thalaviya',      urgent:false, sortOrder:0, roleCategory:'Junior Engineer', recruitmentStatus:'joined'  },
   { posId:'p11', parentId:'p10', role:'Junior Shift Engineer',      team:'Team C', personName:'Mr. Aniket',               urgent:false, sortOrder:0, roleCategory:'Junior Engineer', recruitmentStatus:'joined'  },
-  { posId:'p15', parentId:'p13', role:'Team Member',                team:'Reliving', personName:'',                       urgent:false, sortOrder:0, roleCategory:'Technician',      recruitmentStatus:'pending' },
+  { posId:'p15', parentId:'p13', role:'Team Member',                team:'Reliving', personName:'',                       urgent:false, sortOrder:0, roleCategory:'Team Member',      recruitmentStatus:'pending' },
   // Level 4 — Team Members
-  { posId:'p06', parentId:'p05', role:'Team Member', team:'Team A',   personName:'Mr. Krishna', urgent:false, sortOrder:0, roleCategory:'Technician', recruitmentStatus:'joined'  },
-  { posId:'p09', parentId:'p08', role:'Team Member', team:'Team B',   personName:'Mr. Rajan',   urgent:false, sortOrder:0, roleCategory:'Technician', recruitmentStatus:'joined'  },
-  { posId:'p12', parentId:'p11', role:'Team Member', team:'Team C',   personName:'',            urgent:false, sortOrder:0, roleCategory:'Technician', recruitmentStatus:'pending' },
-  { posId:'p16', parentId:'p15', role:'Team Member', team:'Reliving', personName:'',            urgent:false, sortOrder:0, roleCategory:'Technician', recruitmentStatus:'pending' },
+  { posId:'p06', parentId:'p05', role:'Team Member', team:'Team A',   personName:'Mr. Krishna', urgent:false, sortOrder:0, roleCategory:'Team Member', recruitmentStatus:'joined'  },
+  { posId:'p09', parentId:'p08', role:'Team Member', team:'Team B',   personName:'Mr. Rajan',   urgent:false, sortOrder:0, roleCategory:'Team Member', recruitmentStatus:'joined'  },
+  { posId:'p12', parentId:'p11', role:'Team Member', team:'Team C',   personName:'',            urgent:false, sortOrder:0, roleCategory:'Team Member', recruitmentStatus:'pending' },
+  { posId:'p16', parentId:'p15', role:'Team Member', team:'Reliving', personName:'',            urgent:false, sortOrder:0, roleCategory:'Team Member', recruitmentStatus:'pending' },
 ];
 
 // GET all positions
@@ -117,7 +117,7 @@ router.post('/fix-tree', async (_req: Request, res: Response) => {
         personName: '',
         urgent: false,
         sortOrder: 0,
-        roleCategory: 'Technician',
+        roleCategory: 'Team Member',
         recruitmentStatus: 'pending',
         department: teamBSE?.department || '',
       });

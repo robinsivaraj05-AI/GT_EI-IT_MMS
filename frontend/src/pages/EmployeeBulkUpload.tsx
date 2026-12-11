@@ -47,10 +47,7 @@ const COLUMNS: ColDef[] = [
   { header: 'Company Email',            field: 'companyEmail',            required: false, sample: 'john.smith@company.ae',    isEmail: true },
   { header: 'Joining Date',             field: 'joiningDate',             required: true,  sample: '2020-06-01',               isDate: true,  hint: 'Format: YYYY-MM-DD' },
   { header: 'Years of Experience',      field: 'yearsOfExperience',       required: true,  sample: '5',                        isNumber: true },
-  { header: 'Emirates ID',              field: 'emiratesId',              required: false, sample: '784-1990-1234567-8' },
-  { header: 'Passport No.',             field: 'passportNo',              required: false, sample: 'A1234567' },
-  { header: 'Visa Expiry',              field: 'visaExpiry',              required: false, sample: '2025-12-31',               isDate: true,  hint: 'Format: YYYY-MM-DD' },
-  { header: 'Passport Expiry',          field: 'passportExpiry',          required: false, sample: '2028-06-30',               isDate: true,  hint: 'Format: YYYY-MM-DD' },
+  // Emirates ID, passport no., visa and passport expiry are confidential: not in the Excel template (enter them in the employee profile)
   { header: 'Emergency Contact Person', field: 'emergencyContactPerson',  required: false, sample: 'Mary Smith' },
   { header: 'Emergency Contact Number', field: 'emergencyContactNumber',  required: false, sample: '+91-9876543211' },
   { header: 'Current Address',          field: 'currentAddress',          required: false, sample: 'Dubai, UAE' },

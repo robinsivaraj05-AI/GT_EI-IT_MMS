@@ -15,6 +15,7 @@ import { apiFetch } from '../../utils/api';
 import { useNotifSummary } from '../../utils/notifStore';
 import { canSeePage } from '../../config/access';
 import { DEPT_ABBR, DEPT_NAME } from '../../config/dept';
+import { roleLabel } from '../../utils/roleLabel';
 
 interface NavItem {
   label: string;
@@ -254,7 +255,7 @@ export default function Sidebar({ collapsed, onToggle, isMobile, mobileOpen }: S
             )}
             <div style={{ overflow: 'hidden' }}>
               <div style={{ fontSize: 12, fontWeight: 700, color: '#1E293B', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{user.name}</div>
-              <div style={{ fontSize: 10, color: '#3B82F6', textTransform: 'capitalize', fontWeight: 600 }}>{user.role.replace('_', ' ')}</div>
+              <div style={{ fontSize: 10, color: '#3B82F6', fontWeight: 600 }}>{roleLabel(user)}</div>
             </div>
           </div>
         </div>
