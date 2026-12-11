@@ -18,6 +18,7 @@ export interface IUser extends Document {
   sessionsValidAfter?: Date;
   tokenVersion?: number;
   isSuperAdmin?: boolean;
+  accessLevel?: string;
   signature?: string;
   signatureAt?: Date;
   signatureBy?: string;
@@ -45,6 +46,8 @@ const UserSchema = new Schema<IUser>({
   tokenVersion: { type: Number, default: 0 },           // +1 on password reset / hold → older login tokens stop working
   // Super Admin: controls the module access of every login (see config/modules.ts)
   isSuperAdmin: { type: Boolean, default: false },
+  // Access level the login follows (User Logins → Access level): deputy | asst_mgr | engineer | team | guest | user; '' = the column of its role
+  accessLevel: { type: String, default: '' },
   // e-Signature: the login's own signature image (transparent PNG, data URL) used to sign PDFs in the browser
   signature: { type: String, default: '' },
   signatureAt: { type: Date },

@@ -16,7 +16,11 @@ export interface User {
   /** Super Admin: sets the module access of every login */
   isSuperAdmin?: boolean;
   /** per-login module access in force (set by the Super Admin) */
-  access?: { module: string; level: number; until?: string | null }[];
+  access?: { module: string; level: number; until?: string | null; byLevel?: boolean }[];
+  /** access level the login follows (User Logins → Access level); '' = Manager / Super Admin */
+  accessLevel?: string;
+  /** pages hidden by the access level (sidebar entry and direct link) */
+  hiddenPages?: string[];
 }
 
 export interface Machine {

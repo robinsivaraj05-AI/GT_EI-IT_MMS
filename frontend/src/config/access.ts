@@ -2,7 +2,7 @@
 // Manager and Deputy Manager: everything. User (guest): everything, read-only (server enforced).
 // Engineer: only the pages below. Change these lists to fine-tune access.
 import type { UserRole } from '../types';
-import { moduleOfPage, grantFor } from './modules';
+import { moduleOfPage, grantFor, pageHiddenByLevel, myHiddenPages } from './modules';
 
 const ENGINEER_PAGES = [
   '/dashboard',
@@ -36,6 +36,7 @@ const matches = (list: string[], path: string) => list.some(p => path === p || p
 /** May this role open the page at `path`? */
 export function canSeePage(role: UserRole | undefined, path: string): boolean {
   if (matches(MANAGEMENT_PAGES, path)) return role === 'manager' || role === 'deputy_manager';
+  if (pageHiddenByLevel(path, myHiddenPages())) return false;   // hidden by the access level (User Logins → Access level)
   const g = grantFor(moduleOfPage(path)?.key);              // Super Admin's per-login access for this module
   if (g) return Number(g.level) >= 1;
   if (role === 'shift_engineer') return matches(ENGINEER_PAGES, path);

@@ -120,6 +120,7 @@ export function engineerWriteScope(req: Request, res: Response, next: NextFuncti
 //    so the module's own approve / change checks pass. Without a per-login level the role rules apply as before.
 const accessCache = new Map<string, { grants: Grant[]; superAdmin: boolean; at: number }>();
 export const forgetUserAccess = (id: string) => accessCache.delete(String(id));
+export const forgetAllUserAccess = () => accessCache.clear();   // access levels changed
 async function accessOf(id: string) {
   const c = accessCache.get(id);
   if (c && Date.now() - c.at < 30000) return c;
@@ -127,7 +128,8 @@ async function accessOf(id: string) {
   try {
     const { default: User } = await import('../models/User');
     const u: any = await User.findById(id);
-    if (u) v = { grants: u.access || [], superAdmin: !!u.isSuperAdmin, at: Date.now() };
+    // the login's own special cases + its access level (User Logins → Access level)
+    if (u) { const { effectiveAccess } = await import('../services/accessLevels'); v = { grants: (await effectiveAccess(u)).access, superAdmin: !!u.isSuperAdmin, at: Date.now() }; }
   } catch { /* database hiccup — fall back to the role rules */ }
   accessCache.set(id, v);
   return v;
@@ -143,7 +145,9 @@ export async function moduleAccess(req: Request, res: Response, next: NextFuncti
   const g = activeGrants(a.grants).find(x => x.module === mod.key);
   if (!g) return next();                               // no per-login level → role rules
   const have = Number(g.level) || 0;
-  if (have < need) {
+  // own requests any login with at least Read may raise (the route checks they are their own)
+  const ownRequest = req.method === 'POST' && ['/ppe/individual', '/tool-self-audits'].includes(req.path);
+  if (have < need && !(ownRequest && have >= 1)) {
     return res.status(403).json({ message: `Your access to ${mod.label} is "${LEVELS[have] || 'No access'}" — this needs "${LEVELS[need]}". Ask the Super Admin.` });
   }
   (req as any).accessGranted = mod.key;                // skip the role write rules for this request

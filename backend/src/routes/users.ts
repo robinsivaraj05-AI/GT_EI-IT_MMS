@@ -4,6 +4,8 @@ import User from '../models/User';
 import { authorize, forgetUserStatus, forgetUserAccess } from '../middleware/auth';
 import { MODULES, LEVELS, roleDefault, activeGrants } from '../config/modules';
 import { logActivity } from '../middleware/activityLog';
+import { LEVEL_KEYS, LEVEL_LABELS, LEVEL_ROLE, isLevelKey } from '../config/accessLevels';
+import { getLevels, levelKeyOf } from '../services/accessLevels';
 
 // /api/users — login management for the Manager and Deputy Manager:
 // create a login for each team member, edit, reset password, put on hold / activate, delete.
@@ -16,6 +18,7 @@ const view = (u: any) => ({
   id: String(u._id), name: u.name, loginId: u.email, role: u.role, department: u.department, employeeId: u.employeeId, shift: u.shift || '', phone: u.phone || '',
   isActive: u.isActive !== false, holdReason: u.holdReason || '', mustChangePassword: !!u.mustChangePassword, lastLoginAt: u.lastLoginAt || null, createdAt: u.createdAt || null,
   isSuperAdmin: !!u.isSuperAdmin,
+  accessLevel: isLevelKey(u.accessLevel) ? u.accessLevel : '', levelKey: levelKeyOf(u),   // levelKey = the column it follows (own level or its role's)
   access: (u.access || []).map((g: any) => ({ module: g.module, level: Number(g.level) || 0, until: g.until || null, note: g.note || '', by: g.by || '', at: g.at || null })),
   activeAccess: activeGrants(u.access).length,
 });
@@ -37,8 +40,24 @@ const validId = (s: string) => /^[a-z0-9][a-z0-9._@-]{2,63}$/.test(s);
 async function all(): Promise<any[]> { return (await (User as any).find({})) || []; }
 async function activeManagers(exceptId?: string) { return (await all()).filter(u => u.role === 'manager' && u.isActive !== false && String(u._id) !== exceptId).length; }
 
+// Older logins whose own access is an exact copy of a standard level (all modules, no end dates) are linked to that level
+async function linkOldPresets(users: any[]) {
+  const levels = await getLevels();
+  for (const u of users) {
+    if (u.isSuperAdmin || u.role === 'manager' || isLevelKey(u.accessLevel)) continue;
+    const g = (u.access || []).filter((x: any) => !x.until);
+    if (g.length !== MODULES.length || (u.access || []).length !== g.length) continue;
+    const hit = LEVEL_KEYS.find(k => LEVEL_ROLE[k] === u.role && MODULES.every(m => Number(g.find((x: any) => x.module === m.key)?.level) === levels[k].modules[m.key]));
+    if (!hit) continue;
+    u.accessLevel = hit; u.access = [];
+    u.accessLog = [{ at: new Date(), by: 'System', module: '*', from: 'own access (all modules)', to: `level ${LEVEL_LABELS[hit]}`, note: 'linked to the matching access level' }, ...(u.accessLog || [])].slice(0, 300);
+    try { await u.save(); forgetUserAccess(String(u._id)); } catch (e: any) { console.error('link level:', e?.message); }
+  }
+}
+
 router.get('/', async (_req: Request, res: Response) => {
-  const list = (await all()).map(view).sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || a.name.localeCompare(b.name));
+  const users = await all(); await linkOldPresets(users);
+  const list = users.map(view).sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || a.name.localeCompare(b.name));
   res.json(list);
 });
 
@@ -94,7 +113,7 @@ router.put('/:id/access', async (req: Request, res: Response) => {
 router.get('/:id/access-log', async (req: Request, res: Response) => {
   const u: any = await User.findById(req.params.id);
   if (!u) return res.status(404).json({ message: 'Login not found' });
-  res.json((u.accessLog || []).map((x: any) => ({ at: x.at, by: x.by, module: x.module, label: MODULES.find(m => m.key === x.module)?.label || x.module, from: x.from, to: x.to, note: x.note || '' })));
+  res.json((u.accessLog || []).map((x: any) => ({ at: x.at, by: x.by, module: x.module, label: x.module === '*' ? 'Access level' : MODULES.find(m => m.key === x.module)?.label || x.module, from: x.from, to: x.to, note: x.note || '' })));
 });
 
 router.post('/', async (req: Request, res: Response) => {
@@ -110,9 +129,11 @@ router.post('/', async (req: Request, res: Response) => {
   if (users.some(u => String(u.employeeId).toLowerCase() === employeeId.toLowerCase())) return res.status(400).json({ message: `Employee ${employeeId} already has a login` });
   const pw = String(b.password || '') || tempPassword();
   if (pw.length < 8) return res.status(400).json({ message: 'Password must be at least 8 characters' });
-  const user = await (User as any).create({ name, email: loginId, password: pw, role, employeeId, department: String(b.department || 'Electrical & Instrumentation'),
+  const accessLevel = String(b.accessLevel || '');
+  if (accessLevel && (!isLevelKey(accessLevel) || LEVEL_ROLE[accessLevel] !== role)) return res.status(400).json({ message: 'The access level does not match the role' });
+  const user = await (User as any).create({ accessLevel, name, email: loginId, password: pw, role, employeeId, department: String(b.department || 'Electrical & Instrumentation'),
     phone: String(b.phone || ''), shift: String(b.shift || ''), mustChangePassword: true, isActive: true });
-  log(req, 'Login created', `${name} (${loginId}) — ${ROLE_LABEL[role]}`);
+  log(req, 'Login created', `${name} (${loginId}) — ${accessLevel ? LEVEL_LABELS[accessLevel as keyof typeof LEVEL_LABELS] : ROLE_LABEL[role]}`);
   res.status(201).json({ user: view(user), tempPassword: pw });
 });
 
@@ -141,9 +162,32 @@ router.put('/:id', async (req: Request, res: Response) => {
     u.employeeId = e;
   }
   for (const k of ['name', 'role', 'department', 'phone', 'shift']) if (b[k] !== undefined) u[k] = String(b[k]).trim();
+  if (isLevelKey(u.accessLevel) && LEVEL_ROLE[u.accessLevel as keyof typeof LEVEL_ROLE] !== u.role) u.accessLevel = '';   // level no longer fits the role
   if (!u.name) return res.status(400).json({ message: 'Enter the name' });
   await u.save(); forgetUserStatus(String(u._id));
   log(req, 'Login edited', `${u.name} (${u.email}) — ${ROLE_LABEL[u.role]}`);
+  res.json(view(u));
+});
+
+// Put a login on an access level (User Logins form). clearOverrides: its own special cases are removed too (role changed).
+router.put('/:id/access-level', async (req: Request, res: Response) => {
+  const u: any = await User.findById(req.params.id);
+  if (!u) return res.status(404).json({ message: 'Login not found' });
+  if (!mayTouch(req, u)) return res.status(403).json({ message: 'Only the Manager can change a Manager login' });
+  if (u.isSuperAdmin || u.role === 'manager') return res.status(400).json({ message: 'Manager and Super Admin logins always have full access' });
+  const key = String(req.body?.accessLevel ?? '');
+  if (key && !isLevelKey(key)) return res.status(400).json({ message: 'Unknown access level' });
+  if (key && LEVEL_ROLE[key as keyof typeof LEVEL_ROLE] !== u.role) return res.status(400).json({ message: `The ${LEVEL_LABELS[key as keyof typeof LEVEL_LABELS]} level needs the matching role — change the role first` });
+  const by = `${me(req).name || ''}`.trim() || 'Manager', now = new Date(), from = levelKeyOf(u);
+  const cleared = req.body?.clearOverrides ? (u.access || []) : [];
+  u.accessLevel = key;
+  if (cleared.length) u.access = [];
+  const to = levelKeyOf(u);
+  const entries = [...(from !== to || key !== '' ? [{ at: now, by, module: '*', from: from ? `level ${LEVEL_LABELS[from]}` : 'role default', to: to ? `level ${LEVEL_LABELS[to]}` : 'role default', note: '' }] : []),
+    ...cleared.map((g: any) => ({ at: now, by, module: g.module, from: `${LEVELS[Number(g.level)] || '?'} (special case)`, to: 'level', note: 'cleared — role changed' }))];
+  u.accessLog = [...entries, ...(u.accessLog || [])].slice(0, 300);
+  await u.save(); forgetUserStatus(String(u._id)); forgetUserAccess(String(u._id));
+  log(req, 'Access level set', `${u.name} (${u.email}) — ${to ? LEVEL_LABELS[to] : 'role default'}${cleared.length ? ` · ${cleared.length} special case(s) cleared` : ''}`);
   res.json(view(u));
 });
 
