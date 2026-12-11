@@ -38,7 +38,7 @@ const ROLE_ORDER = [
   'Shift Engineer',
   'Reliving Shift Engineer',
   'Junior Engineer',
-  'Technician',
+  'Team Member',
   'IT Engineer',
 ];
 
@@ -56,7 +56,7 @@ function getRS(pos: OrgPos) {
 function calcStats(positions: OrgPos[]): StatRow[] {
   const map = new Map<string, StatRow>();
   positions.forEach(p => {
-    const cat = (p.roleCategory || p.role).trim();
+    const cat0 = (p.roleCategory || p.role).trim(), cat = /^technician$/i.test(cat0) ? 'Team Member' : cat0;   // "Technician" is now called "Team Member"
     if (!map.has(cat)) map.set(cat, { category: cat, qty: 0, joined: 0, readyToJoin: 0, hrProcess: 0, pending: 0, positions: [] });
     const row = map.get(cat)!;
     row.qty++;

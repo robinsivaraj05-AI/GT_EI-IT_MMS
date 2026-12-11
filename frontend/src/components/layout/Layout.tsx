@@ -99,5 +99,5 @@ function PageRole({ path, children }: { path: string; children: React.ReactNode 
   if (!ctx?.user) return <>{children}</>;
   const role = roleForPage(ctx.user.role, path);
   if (role === ctx.user.role) return <>{children}</>;
-  return <AuthContext.Provider value={{ ...ctx, user: { ...ctx.user, role: role! } }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ ...ctx, user: { ...ctx.user, role: role!, baseRole: ctx.user.baseRole || ctx.user.role } }}>{children}</AuthContext.Provider>;   // baseRole: the login's own role
 }

@@ -8,6 +8,8 @@ const router = Router();
 // GET all employees
 router.get('/', async (_req: Request, res: Response) => {
   try {
+    // designation "Technician" is now called "Team Member" (also profiles that come in later from an Excel upload)
+    try { await Employee.updateMany({ designation: /^\s*technician\s*$/i }, { $set: { designation: 'Team Member' } }); } catch { /* keep the list working */ }
     const employees = await Employee.find().sort({ createdAt: 1 }).lean();
     res.json(employees);
   } catch (err) {

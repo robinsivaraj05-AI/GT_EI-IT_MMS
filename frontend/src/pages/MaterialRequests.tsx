@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { RFQ_UNITS, RFQ_CATEGORIES, RFQ_DEFAULT_FROM, RFQ_DEFAULT_EMAIL, RFQ_DEFAULT_PHONE, RFQ_DEFAULT_DEADLINE, toRfqUnit } from '../config/rfq';
 import { apiFetch } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
+import { isViewOnly } from '../config/access';
 import { useEmployees } from '../context/EmployeeContext';
 
 // Material Request: team members request material that is not in the store;
@@ -63,13 +64,15 @@ export default function MaterialRequests() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const isManager = user?.role === 'manager' || user?.role === 'deputy_manager';
-  const canRaise = !!user && user.role !== 'guest';
+  // anyone with at least Read & Write on Material Request (a Team member too); a guest login raises only for themselves
+  const canRaise = !!user && !isViewOnly(user.role, '/material-requests');
+  const selfOnly = (user?.baseRole || user?.role) === 'guest';
   // Employee who needs the material — chosen from the employee list
   const { employees } = useEmployees();
   const activeEmps = useMemo(() => employees.filter(e => e.status !== 'resigned' && e.status !== 'not_joined')
     .sort((a, b) => a.name.localeCompare(b.name)), [employees]);
   const empById = (empId: string) => employees.find(e => e.empId === empId);
-  const meAsEmployee = () => activeEmps.find(e => nameKey(e.name) === nameKey(user?.name || ''));
+  const meAsEmployee = () => activeEmps.find(e => !!user?.employeeId && e.empId === user.employeeId) || activeEmps.find(e => nameKey(e.name) === nameKey(user?.name || ''));
 
   const [list, setList] = useState<MR[]>([]);
   const [loading, setLoading] = useState(true);
@@ -212,7 +215,7 @@ export default function MaterialRequests() {
           <div style={{ fontSize: 12, color: '#64748B' }}>Request material that is not available in the store · {isManager ? 'approve or reject with comments' : 'Manager / Deputy Manager approves'}</div>
         </div>
         {canRaise && (
-          <button className="btn-primary" onClick={() => { const me = meAsEmployee(); setEditId(null); setForm({ ...BLANK, employeeName: me?.name || '', employeeEmpId: me?.empId || '' }); }} style={{ marginLeft: 'auto', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>
+          <button className="btn-primary" onClick={() => { const me = meAsEmployee(); setEditId(null); setForm({ ...BLANK, employeeName: me?.name || (selfOnly ? user?.name || '' : ''), employeeEmpId: me?.empId || (selfOnly ? user?.employeeId || '' : '') }); }} style={{ marginLeft: 'auto', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>
             <Plus size={15}/> New Material Request
           </button>
         )}
@@ -317,7 +320,7 @@ export default function MaterialRequests() {
                               <button onClick={() => setDecide({ mr: r, decision: 'Rejected', comment: '' })} style={{ padding: '4px 10px', borderRadius: 6, border: '1px solid #FCA5A5', background: '#FEF2F2', color: '#B91C1C', fontWeight: 700, fontSize: 11, cursor: 'pointer' }}>✕ Reject</button>
                             </>}
                             {(isManager || isMine(r)) && <>
-                              <button title="Edit" onClick={() => { setEditId(r.id); setForm({ employeeName: r.employeeName || '', employeeEmpId: r.employeeEmpId || '', category: r.category || '', itemDescription: r.itemDescription, make: r.make || '', specification: r.specification, quantity: String(r.quantity), unit: r.unit, area: r.area, requiredBy: r.requiredBy, priority: r.priority, purpose: r.purpose, relatedJob: r.relatedJob }); }} style={{ padding: '4px 7px', borderRadius: 6, border: '1px solid #E2E8F0', background: '#fff', color: '#64748B', cursor: 'pointer' }}><Edit2 size={12}/></button>
+                              {!selfOnly && <button title="Edit" onClick={() => { setEditId(r.id); setForm({ employeeName: r.employeeName || '', employeeEmpId: r.employeeEmpId || '', category: r.category || '', itemDescription: r.itemDescription, make: r.make || '', specification: r.specification, quantity: String(r.quantity), unit: r.unit, area: r.area, requiredBy: r.requiredBy, priority: r.priority, purpose: r.purpose, relatedJob: r.relatedJob }); }} style={{ padding: '4px 7px', borderRadius: 6, border: '1px solid #E2E8F0', background: '#fff', color: '#64748B', cursor: 'pointer' }}><Edit2 size={12}/></button>}
                               {isMine(r) && <button title="Cancel request" onClick={() => cancel(r)} style={{ padding: '4px 7px', borderRadius: 6, border: '1px solid #E2E8F0', background: '#fff', color: '#64748B', cursor: 'pointer' }}><Ban size={12}/></button>}
                             </>}
                             {!isManager && !isMine(r) && <span style={{ color: '#94A3B8' }}>Waiting for approval</span>}
@@ -367,7 +370,7 @@ export default function MaterialRequests() {
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <label style={{ gridColumn: '1 / -1' }}><span style={lbl}>Employee (who needs the material) *</span>
-                <select style={inp} value={form.employeeEmpId || (form.employeeName ? `name:${form.employeeName}` : '')}
+                <select style={{ ...inp, ...(selfOnly ? { background: '#F1F5F9', cursor: 'not-allowed' } : {}) }} data-mr-employee disabled={selfOnly} title={selfOnly ? 'A request you raise is for yourself' : undefined} value={form.employeeEmpId || (form.employeeName ? `name:${form.employeeName}` : '')}
                   onChange={e => { const emp = empById(e.target.value); setForm(f => f ? { ...f, employeeEmpId: emp?.empId || '', employeeName: emp?.name || '' } : f); }}>
                   <option value="">Select employee</option>
                   {form.employeeName && !form.employeeEmpId && <option value={`name:${form.employeeName}`}>{form.employeeName}</option>}

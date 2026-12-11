@@ -7,6 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useNotifSummary, notifChanged } from '../../utils/notifStore';
 import { apiFetch } from '../../utils/api';
 import { DEPT_ABBR } from '../../config/dept';
+import { roleLabel } from '../../utils/roleLabel';
 
 const BREADCRUMB_MAP: Record<string, string> = {
   '/dashboard':            'Dashboard',
@@ -108,7 +109,7 @@ export default function Header({ onMobileMenuToggle, isMobile }: HeaderProps) {
     return () => document.removeEventListener('mousedown', handleClick);
   }, []);
 
-  const roleLabel = user?.role.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) ?? '';
+  const roleName = roleLabel(user);
   const roleColor: Record<string, string> = {
     manager: '#EF4444', deputy_manager: '#3B82F6',
     shift_engineer: '#22C55E', guest: '#9CA3AF',
@@ -250,7 +251,7 @@ export default function Header({ onMobileMenuToggle, isMobile }: HeaderProps) {
           )}
           <div style={{ textAlign: 'left' }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: '#1E293B' }}>{user?.name.split(' ')[0]}</div>
-            <div style={{ fontSize: 10, color: roleColor[user?.role ?? 'guest'] ?? '#9CA3AF', textTransform: 'capitalize' }}>{roleLabel}</div>
+            <div style={{ fontSize: 10, color: roleColor[user?.role ?? 'guest'] ?? '#9CA3AF' }}>{roleName}</div>
           </div>
           <ChevronDown size={12} style={{ color: '#9CA3AF' }} />
         </button>
@@ -260,7 +261,7 @@ export default function Header({ onMobileMenuToggle, isMobile }: HeaderProps) {
             <div style={{ padding: '14px 16px', borderBottom: '1px solid #F1F5F9', background: '#F8FAFC' }}>
               <div style={{ fontSize: 13, fontWeight: 700, color: '#1E293B' }}>{user?.name}</div>
               <div style={{ fontSize: 11, color: '#6B7280' }}>{user?.email}</div>
-              <div style={{ fontSize: 10, marginTop: 4, color: roleColor[user?.role ?? 'guest'] ?? '#9CA3AF', fontWeight: 600 }}>{roleLabel}</div>
+              <div style={{ fontSize: 10, marginTop: 4, color: roleColor[user?.role ?? 'guest'] ?? '#9CA3AF', fontWeight: 600 }}>{roleName}</div>
             </div>
             {[
               { label: 'My Profile', icon: <User size={13} />,     path: '/settings' },

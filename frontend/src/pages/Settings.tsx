@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useLocation } from 'react-router-dom';
 import { useEmployees } from '../context/EmployeeContext';
 import DbUsage from '../components/system/DbUsage';
+import { roleLabel } from '../utils/roleLabel';
 
 const LANGUAGES = ['English', 'Tamil (தமிழ்)', 'Hindi'];
 const THEMES = ['Dark (Default)', 'Light', 'System'];
@@ -128,7 +129,7 @@ export default function Settings() {
             <div style={{ textAlign: 'center' }}>
               <div style={{ fontSize: 14, fontWeight: 600, color: '#1e293b' }}>{form.name || user?.name || '—'}</div>
               <div style={{ fontSize: 11, color: '#60a5fa', textTransform: 'capitalize', marginTop: 2 }}>
-                {linkedEmployee?.designation || user?.role.replace(/_/g, ' ')}
+                {linkedEmployee?.designation || roleLabel(user)}
               </div>
               <div style={{ fontSize: 11, color: '#475569', marginTop: 2 }}>{linkedEmpId || user?.employeeId || '—'}</div>
             </div>
@@ -193,8 +194,8 @@ export default function Settings() {
                 <input type="text" value={user?.department ?? ''} disabled className="input-dark" style={{ opacity: 0.5 }} />
               </div>
               <div>
-                <label style={{ fontSize: 12, color: '#94a3b8', display: 'block', marginBottom: 5 }}>Designation / Role</label>
-                <input type="text" value={user?.role.replace(/_/g, ' ') ?? ''} disabled className="input-dark" style={{ opacity: 0.5, textTransform: 'capitalize' }} />
+                <label style={{ fontSize: 12, color: '#94a3b8', display: 'block', marginBottom: 5 }}>Login role</label>
+                <input type="text" data-login-role value={roleLabel(user)} disabled className="input-dark" style={{ opacity: 0.5 }} />
               </div>
               <div>
                 <label style={{ fontSize: 12, color: '#94a3b8', display: 'block', marginBottom: 5 }}>Shift</label>

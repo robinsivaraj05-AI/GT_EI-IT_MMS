@@ -49,10 +49,12 @@ export default function ToolsLog() {
   const { user } = useAuth();
   const isManager = user?.role === 'manager' || user?.role === 'deputy_manager';
   const canWrite = !!user && user.role !== 'guest';
+  // Team member / older "User" login: asks for a tool for themselves (Manager / Deputy approves). Guest "view all" only looks.
+  const ownOnly = (user?.baseRole || user?.role) === 'guest' && user?.accessLevel !== 'guest';
   const { employees } = useEmployees();
   const activeEmps = useMemo(() => employees.filter(e => e.status !== 'resigned' && e.status !== 'not_joined').sort((a, b) => a.name.localeCompare(b.name)), [employees]);
   const empById = (empId: string) => employees.find(e => e.empId === empId);
-  const me = () => activeEmps.find(e => nameKey(e.name) === nameKey(user?.name || ''));
+  const me = () => activeEmps.find(e => !!user?.employeeId && e.empId === user.employeeId) || activeEmps.find(e => nameKey(e.name) === nameKey(user?.name || ''));
   const phoneOf = (e: any) => e ? ([e.uaePhone, e.companyPhone, e.indiaPhone].find((v: any) => v && !BLANKV.test(String(v).trim())) || '') : '';
 
   const [tools, setTools] = useState<Tool[]>([]);
@@ -72,6 +74,18 @@ export default function ToolsLog() {
   const [ext, setExt] = useState<{ loan: Loan; date: string; comment: string } | null>(null);
   const [remind, setRemind] = useState<Loan | null>(null);
   const [rej, setRej] = useState<{ loan: Loan; comment: string } | null>(null);
+  const [ask, setAsk] = useState<{ toolId: string; toolName: string; quantity: string; expectedReturn: string; workLocation: string; purpose: string } | null>(null);
+  const sendAsk = async () => {
+    if (!ask) return;
+    if (!ask.toolId && !ask.toolName.trim()) return alert('Select the tool (or type its name if it is not in the list).');
+    if (!ask.expectedReturn) return alert('Enter the date you will return it.');
+    setSaving(true);
+    try {
+      const l = await apiFetch('/api/tool-loans', { method: 'POST', body: JSON.stringify({ ...ask, quantity: Number(ask.quantity) || 1, issuedToType: 'Employee', handover: 'Temporary' }) });
+      setLoans(ls => [l, ...ls]); setTab('pending'); setAsk(null);
+    } catch (e: any) { alert(e?.message || 'Could not send the request'); }
+    finally { setSaving(false); }
+  };
   const [used, setUsed] = useState<{ loan: Loan; date: string; remarks: string } | null>(null);
 
   const navigate = useNavigate();
@@ -320,7 +334,8 @@ export default function ToolsLog() {
           <button className="btn-secondary" onClick={() => navigate('/tools-master')} title="All department tools: add, edit, audit" style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Boxes size={14}/> Tools Master</button>
           <button className="btn-secondary" onClick={() => navigate('/tool-custody')} title="Tools each employee holds, damage slips, resignation clearance" style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><UserCheck size={14}/> Tool Custody</button>
           {canWrite && <button className="btn-secondary" onClick={() => { setTab('rcv'); setRcvForm({ id: '', f: { ...BLANK_RCV, receivedDate: todayIso(), receivedBy: me()?.name || user?.name || '' } }); }} title="Record a tool received / borrowed from another department, contractor, vendor or person" style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><PackagePlus size={14}/> Receive tool</button>}
-          {canWrite && <button className="btn-primary" onClick={() => openIssue()} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Hammer size={14}/> {isManager ? 'Issue tool' : 'Request tool issue'}</button>}
+          {ownOnly && <button className="btn-primary" data-request-tool onClick={() => setAsk({ toolId: '', toolName: '', quantity: '1', expectedReturn: addDays(todayIso(), 1), workLocation: '', purpose: '' })} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Hammer size={14}/> Request a tool</button>}
+          {canWrite && !ownOnly && <button className="btn-primary" onClick={() => openIssue()} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Hammer size={14}/> {isManager ? 'Issue tool' : 'Request tool issue'}</button>}
         </div>
       </div>
 
@@ -439,6 +454,7 @@ export default function ToolsLog() {
                             {!isPerm(l) && <><button title="Extend the return date" onClick={() => setExt({ loan: l, date: addDays(l.expectedReturn > todayIso() ? l.expectedReturn : todayIso(), 1), comment: '' })} style={btn('#FFFBEB', '#FCD34D', '#B45309')}><CalendarPlus size={11}/> Extend</button>
                             <button title="Send a reminder" onClick={() => setRemind(l)} style={btn(over ? '#FEF2F2' : '#fff', over ? '#FCA5A5' : '#E2E8F0', over ? '#B91C1C' : '#475569')}><MessageCircle size={11}/> Remind</button></>}
                           </>}
+                          {l.status === 'Issued' && !canWrite && ownOnly && <button title="Raise a damage / replacement slip (needs Manager / Deputy approval)" onClick={() => navigate(`/tool-custody?damage=${l.id}`)} style={btn('#FEF2F2', '#FCA5A5', '#B91C1C')}><ShieldAlert size={11}/> Damaged</button>}
                           {l.status === 'Pending' && isManager && <>
                             <button onClick={() => decideLoan(l, 'Approved')} style={btn('#F0FDF4', '#86EFAC', '#15803D')}>✓ Approve</button>
                             <button onClick={() => setRej({ loan: l, comment: '' })} style={btn('#FEF2F2', '#FCA5A5', '#B91C1C')}>✕ Reject</button>
@@ -486,6 +502,29 @@ export default function ToolsLog() {
         </div>
         <datalist id="rcv-people">{activeEmps.map(e => <option key={e.empId} value={e.name}/>)}</datalist>
       </RcvModal>}
+
+      {/* Team member: ask for a tool for yourself */}
+      {ask && modal(() => setAsk(null), 520, <>
+        {modalHead('Request a tool', () => setAsk(null), 'For yourself, as a temporary loan. It waits for the Manager / Deputy Manager to approve.')}
+        <div data-ask-form style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <label style={{ gridColumn: '1 / -1' }}><span style={lbl}>Tool *</span>
+            <select style={inp} data-ask-tool value={ask.toolId} onChange={e => setAsk(f => f && { ...f, toolId: e.target.value, toolName: '', quantity: '1' })}>
+              <option value="">— Not in the list (type below) —</option>
+              {tools.map(t => <option key={t.id} value={t.id} disabled={t.condition !== 'Good' || t.available <= 0}>
+                {t.toolCode} · {t.name}{t.make ? ` (${t.make})` : ''} — {t.condition !== 'Good' ? t.condition : t.available > 0 ? `${t.available} available` : 'not available now'}
+              </option>)}
+            </select></label>
+          {!ask.toolId && <label style={{ gridColumn: '1 / -1' }}><span style={lbl}>Tool name *</span><input style={inp} value={ask.toolName} onChange={e => setAsk(f => f && { ...f, toolName: e.target.value })} placeholder="e.g. Insulation tester"/></label>}
+          <label><span style={lbl}>Quantity</span><input style={inp} type="number" min={1} max={ask.toolId ? tools.find(t => t.id === ask.toolId)?.available : undefined} value={ask.quantity} onChange={e => setAsk(f => f && { ...f, quantity: e.target.value })}/></label>
+          <label><span style={lbl}>Return by *</span><input style={inp} type="date" data-ask-return min={todayIso()} value={ask.expectedReturn} onChange={e => setAsk(f => f && { ...f, expectedReturn: e.target.value })}/></label>
+          <label style={{ gridColumn: '1 / -1' }}><span style={lbl}>Work location</span><select style={inp} value={ask.workLocation} onChange={e => setAsk(f => f && { ...f, workLocation: e.target.value })}><option value="">Select area</option>{AREAS.map(a => <option key={a}>{a}</option>)}</select></label>
+          <label style={{ gridColumn: '1 / -1' }}><span style={lbl}>Purpose</span><input style={inp} value={ask.purpose} onChange={e => setAsk(f => f && { ...f, purpose: e.target.value })} placeholder="e.g. Motor insulation test"/></label>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+          <button className="btn-secondary" onClick={() => setAsk(null)}>Cancel</button>
+          <button className="btn-primary" data-send-ask disabled={saving} onClick={sendAsk}>{saving ? 'Sending…' : 'Send request'}</button>
+        </div>
+      </>)}
 
       {/* Issue tool */}
       {issue && modal(() => setIssue(null), 680, <>

@@ -76,6 +76,9 @@ export default function ToolCustody() {
   const { user } = useAuth();
   const isManager = user?.role === 'manager' || user?.role === 'deputy_manager';
   const canWrite = !!user && user.role !== 'guest';
+  // Team member / older "User" login: sees only their own tools and may report damage on them (Guest "view all" sees everyone, changes nothing)
+  const ownOnly = (user?.baseRole || user?.role) === 'guest' && user?.accessLevel !== 'guest';
+  const canReport = canWrite || ownOnly;
   const { employees } = useEmployees();
   const activeEmps = useMemo(() => employees.filter(e => e.status !== 'resigned' && e.status !== 'not_joined').sort((a, b) => a.name.localeCompare(b.name)), [employees]);
   const empOf = (empId: string, name: string) => employees.find(e => (empId && e.empId === empId) || (!empId && nameKey(e.name) === nameKey(name)));
@@ -137,7 +140,7 @@ export default function ToolCustody() {
   useEffect(() => {
     if (loading) return;
     const d = params.get('damage');
-    if (d && canWrite) { openRaise(openLoans.some(l => l.id === d) ? d : ''); setTab('damage'); }
+    if (d && canReport) { openRaise(openLoans.some(l => l.id === d) ? d : ''); setTab('damage'); }
     if (d) setParams({}, { replace: true });
   }, [loading]);   // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -182,7 +185,7 @@ export default function ToolCustody() {
 
   const shownHolders = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return people.filter(h => (!holdingOnly || h.loans.length) && (!t || `${h.name} ${h.empId} ${h.designation || ''} ${h.loans.map(l => `${l.toolCode} ${l.toolName} ${l.shift || ''}`).join(' ')}`.toLowerCase().includes(t)));   // keeps the hierarchy order of `people`
+    return people.filter(h => (!ownOnly || isMe(h)) && (!holdingOnly || h.loans.length) && (!t || `${h.name} ${h.empId} ${h.designation || ''} ${h.loans.map(l => `${l.toolCode} ${l.toolName} ${l.shift || ''}`).join(' ')}`.toLowerCase().includes(t)));   // keeps the hierarchy order of `people`
   }, [people, q, holdingOnly]);   // eslint-disable-line react-hooks/exhaustive-deps
   const shownAudits = useMemo(() => {
     const t = q.trim().toLowerCase();
@@ -375,7 +378,7 @@ export default function ToolCustody() {
   const toolOptions = (list: Tool[]) => list.map(t => <option key={t.id} value={t.id}>{t.toolCode} · {t.name}{t.make ? ` (${t.make})` : ''} — {t.available} available</option>);
   const note = (bg: string, bd: string, c: string, children: React.ReactNode) => <div style={{ marginTop: 10, fontSize: 12, padding: '8px 10px', borderRadius: 8, background: bg, border: `1px solid ${bd}`, color: c }}>{children}</div>;
 
-  const tabs: [Tab, string, number][] = [['custody', 'Employee custody', people.length], ['audit', 'Self-audits', audits.length], ['damage', 'Damage / replacement slips', damages.length], ['clearance', 'Clearances', clears.length]];
+  const tabs: [Tab, string, number][] = [['custody', ownOnly ? 'My tools' : 'Employee custody', ownOnly ? people.filter(isMe).length : people.length], ['audit', 'Self-audits', audits.length], ['damage', 'Damage / replacement slips', damages.length], ['clearance', 'Clearances', clears.length]];
   const raiseLoan = raise ? loans.find(l => l.id === raise.loanId) : undefined;
 
   return (
@@ -389,7 +392,7 @@ export default function ToolCustody() {
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button className="btn-secondary" onClick={exportXlsx} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Download size={14}/> Excel</button>
           <button className="btn-secondary" onClick={() => navigate('/tools-log')} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}><Hammer size={14}/> Tools Log</button>
-          {canWrite && <button className="btn-primary" onClick={() => openRaise()} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, background: '#DC2626', borderColor: '#DC2626' }}><ShieldAlert size={14}/> Report damaged tool</button>}
+          {canReport && <button className="btn-primary" data-report-damage onClick={() => openRaise()} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, background: '#DC2626', borderColor: '#DC2626' }}><ShieldAlert size={14}/> Report damaged tool</button>}
         </div>
       </div>
 
@@ -505,7 +508,7 @@ export default function ToolCustody() {
                               <td><div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                                 {canWrite && !pend && <button onClick={() => openReturn(l)} style={btn('#F0FDF4', '#86EFAC', '#15803D')} title="Tool handed back to the store"><Undo2 size={11}/> Return</button>}
                                 {pend ? <span style={{ fontSize: 11, color: '#B45309', fontWeight: 700 }}>{pend.reportNo} pending</span>
-                                  : canWrite && <button onClick={() => openRaise(l.id)} style={btn('#FEF2F2', '#FCA5A5', '#B91C1C')}><ShieldAlert size={11}/> Damaged</button>}
+                                  : canReport && <button data-damaged={l.loanNo} onClick={() => openRaise(l.id)} style={btn('#FEF2F2', '#FCA5A5', '#B91C1C')}><ShieldAlert size={11}/> Damaged</button>}
                               </div></td>
                             </tr>
                           );

@@ -56,7 +56,10 @@ export function roleForPage(role: UserRole | undefined, path: string): UserRole 
   const m = moduleOfPage(path), g = grantFor(m?.key);
   if (!g || !role) return role;
   const L = Number(g.level);
-  if (L >= 2 && (role === 'shift_engineer' || role === 'guest')) return 'deputy_manager';
+  // same as the server: from "Edit" up the login works with Deputy Manager rights in the module;
+  // "Read & Write" lets a guest login (Team member) add like an Engineer — not approve
+  if (L >= 3 && (role === 'shift_engineer' || role === 'guest')) return 'deputy_manager';
+  if (L === 2 && role === 'guest') return 'shift_engineer';
   if (L === 1 && role !== 'guest') return 'guest';
   return role;
 }

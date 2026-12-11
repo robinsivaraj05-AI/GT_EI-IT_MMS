@@ -64,12 +64,22 @@ export function authorize(...roles: string[]) {
   };
 }
 
+// Requests a login makes for itself: ask for a tool, report damage to a tool it holds, its monthly tool self-audit,
+// cancel its own pending tool request, cancel its own pending material request. These only get past the access gates —
+// every route checks that it really is the user's own (a Team member can't issue tools to someone else).
+export function isOwnRequest(req: Request): boolean {
+  const p = req.path, m = req.method;
+  if (m === 'POST') return ['/tool-loans', '/tool-self-audits', '/tool-damage'].includes(p) || /^\/material-requests\/[0-9a-f]{24}\/cancel$/.test(p);
+  if (m === 'DELETE') return /^\/tool-loans\/[0-9a-f]{24}$/.test(p);
+  return false;
+}
+
 // Guests can look but not change anything.
 export function readOnlyForGuests(req: Request, res: Response, next: NextFunction) {
   const user = (req as any).user;
   // exception: any login may submit the self-audit of the tools issued to them (the route checks it is their own)
-  const ownToolAudit = req.method === 'POST' && (req.path === '/tool-self-audits' || req.path === '/ppe/individual'
-    || /^\/notifications\/([0-9a-f]{24}\/(read|ack)|read-all)$/.test(req.path));   // own notifications (the route checks they are theirs)
+  const ownToolAudit = isOwnRequest(req) || (req.method === 'POST' && (req.path === '/ppe/individual'
+    || /^\/notifications\/([0-9a-f]{24}\/(read|ack)|read-all)$/.test(req.path)));   // own notifications (the route checks they are theirs)
   if ((req as any).accessGranted) return next();   // allowed by the Super Admin's per-login access
   if (user?.role === 'guest' && !ownToolAudit && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
     return res.status(403).json({ message: 'Guest accounts are read-only.' });
@@ -146,7 +156,7 @@ export async function moduleAccess(req: Request, res: Response, next: NextFuncti
   if (!g) return next();                               // no per-login level → role rules
   const have = Number(g.level) || 0;
   // own requests any login with at least Read may raise (the route checks they are their own)
-  const ownRequest = req.method === 'POST' && ['/ppe/individual', '/tool-self-audits'].includes(req.path);
+  const ownRequest = isOwnRequest(req) || (req.method === 'POST' && req.path === '/ppe/individual');
   if (have < need && !(ownRequest && have >= 1)) {
     return res.status(403).json({ message: `Your access to ${mod.label} is "${LEVELS[have] || 'No access'}" — this needs "${LEVELS[need]}". Ask the Super Admin.` });
   }

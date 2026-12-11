@@ -351,7 +351,7 @@ function drawOrgPage(pdf: jsPDF, positions: OrgPos[]): void {
 // ── Stats helpers ─────────────────────────────────────────────────────────────
 const ROLE_ORDER = [
   'Manager', 'Dy Manager', 'General Shift Engineer', 'Shift Engineer',
-  'Junior Engineer', 'Technician', 'Automation Engineer', 'IT Engineer',
+  'Junior Engineer', 'Team Member', 'Automation Engineer', 'IT Engineer',
 ];
 
 interface StatRow {
@@ -362,7 +362,7 @@ interface StatRow {
 function calcStats(positions: OrgPos[]): StatRow[] {
   const map = new Map<string, StatRow>();
   positions.forEach(p => {
-    const cat = (p.roleCategory || p.role).trim();
+    const cat0 = (p.roleCategory || p.role).trim(), cat = /^technician$/i.test(cat0) ? 'Team Member' : cat0;   // "Technician" is now called "Team Member"
     if (!map.has(cat)) map.set(cat, { category: cat, qty: 0, joined: 0, readyToJoin: 0, hrProcess: 0, pending: 0 });
     const row = map.get(cat)!;
     row.qty++;
