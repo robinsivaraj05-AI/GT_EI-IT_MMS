@@ -192,6 +192,34 @@ router.delete('/items/:id', async (req, res) => {
   res.json({ message: 'Deleted', kept: moved ? txns.length : 0 });
 });
 
+// ── price list: set unit prices from an Excel price list (Manager / Deputy) ──
+// Rows match an item by code, else model no., else description. The unit price is set on the item and on the
+// stock receipt lines of that price list's reference (e.g. QTAA250079) that have no price yet, so the stock value is right.
+// Prices live only in the database (the code is public).
+router.post('/prices', managerOnly, async (req, res) => {
+  const rows: any[] = Array.isArray(req.body?.rows) ? req.body.rows : [], ref = String(req.body?.ref || '').trim().slice(0, 60);
+  if (!rows.length) return res.status(400).json({ message: 'The price list is empty' });
+  const norm = (x: any) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const items = await list(SafetyItem), txns = await list(SafetyTxn);
+  const updated: any[] = [], notFound: string[] = [], bad: string[] = [], seen = new Set<string>();
+  for (const r of rows) {
+    const label = String(r.code || r.modelNo || r.name || '').trim() || '(blank row)';
+    const price = Number(String(r.unitPrice ?? '').replace(/[, ]/g, ''));
+    if (String(r.unitPrice ?? '').trim() === '' || !Number.isFinite(price) || price < 0) { bad.push(label); continue; }
+    const it = (r.code && items.find(i => norm(i.code) === norm(r.code)))
+      || (r.modelNo && items.find(i => i.modelNo && norm(i.modelNo) === norm(r.modelNo)))
+      || (r.name && items.find(i => norm(i.name) === norm(r.name)));
+    if (!it) { notFound.push(label); continue; }
+    const id = String(it._id); if (seen.has(id)) continue; seen.add(id);
+    const p = r2(price);
+    await SafetyItem.findByIdAndUpdate(id, { $set: { unitPrice: p, priceRef: ref || 'Price list', priceAt: new Date() } });
+    let lines = 0;
+    for (const t of txns) if (t.itemId === id && t.kind === 'Receipt' && !(Number(t.unitPrice) > 0) && (!ref || t.refNo === ref || t.poNumber === ref)) { await SafetyTxn.findByIdAndUpdate(String(t._id), { $set: { unitPrice: p } }); lines++; }
+    updated.push({ code: it.code, name: it.name, from: Number(it.unitPrice) || 0, to: p, receiptLines: lines });
+  }
+  res.json({ updated: updated.length, items: updated, notFound, bad });
+});
+
 // ── item photo ──
 router.get('/items/:id/photo', async (req, res) => {
   const i = await one(SafetyItem, String(req.params.id));

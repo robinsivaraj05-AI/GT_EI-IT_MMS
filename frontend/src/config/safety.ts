@@ -29,7 +29,7 @@ export interface SafetyItem {
   id: string; code: string; name: string; category: string; brand: string; modelNo: string; hsCode: string; unit: string; unitPrice: number; minStock: number;
   returnable: boolean; location: string; supplier: string; remarks: string; active: boolean; rfqId: string; rfqNo: string; rfqAt?: string;
   stock: number; reserved: number; free: number; value: number; issuedQty: number; withPeople: number; lastMove: string; createdAt: string;
-  hasPhoto?: boolean; photoAt?: string;
+  hasPhoto?: boolean; photoAt?: string; priceRef?: string; priceAt?: string;
 }
 export interface SafetyTxn {
   id: string; txnNo: string; groupId: string; date: string; kind: 'Opening' | 'Receipt' | 'Issue' | 'Return' | 'Adjustment'; itemId: string; code: string; name: string; unit: string;

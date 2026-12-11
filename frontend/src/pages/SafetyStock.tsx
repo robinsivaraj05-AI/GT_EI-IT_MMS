@@ -134,6 +134,9 @@ export default function SafetyStock() {
   const [rfq, setRfq] = useState<{ kind: 'safety' | 'ppe'; ids: string[] } | null>(null);
   const [open, setOpen] = useState<string>('');
   const fileRef = useRef<HTMLInputElement>(null);
+  const priceFileRef = useRef<HTMLInputElement>(null);
+  // price list upload: preview first (rows matched to items), then save
+  const [prices, setPrices] = useState<{ ref: string; rows: { code: string; modelNo: string; name: string; unitPrice: string; item?: SafetyItem }[] } | null>(null);
 
   const load = async () => {
     setError('');
@@ -238,6 +241,38 @@ export default function SafetyStock() {
       Returnable: i.returnable ? 'Yes' : 'No', Location: i.location, Supplier: i.supplier, RFQ: i.rfqNo, 'Last movement': i.lastMove, Remarks: i.remarks }))), 'Safety stock');
     XLSX.writeFile(wb, `Electrical-safety-stock-${todayIso()}.xlsx`);
   };
+  // Price list (Excel): the same layout is used to download the current prices and to upload new ones
+  const exportPriceList = () => {
+    const list = [...items].filter(i => i.active !== false).sort((a, b) => a.code.localeCompare(b.code));
+    const rows: any[] = list.map((i, n) => ({ 'Sl. No.': n + 1, Code: i.code, Description: i.name, Brand: i.brand, 'Model no.': i.modelNo, Unit: i.unit, 'Unit price (AED)': i.unitPrice || '', 'In stock': i.stock, 'Value (AED)': i.value || '', 'Price ref': i.priceRef || '' }));
+    const sub = list.reduce((t, i) => t + (Number(i.value) || 0), 0), r2 = (n: number) => Math.round(n * 100) / 100;
+    rows.push({}, { Description: 'Stock value — sub total', 'Value (AED)': r2(sub) }, { Description: 'VAT 5%', 'Value (AED)': r2(sub * 0.05) }, { Description: 'Total', 'Value (AED)': r2(sub * 1.05) });
+    const wb = XLSX.utils.book_new(), ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [6, 18, 60, 12, 18, 7, 14, 9, 12, 14].map(w => ({ wch: w }));
+    XLSX.utils.book_append_sheet(wb, ws, 'Price list'); XLSX.writeFile(wb, `Electrical-safety-price-list-${todayIso()}.xlsx`);
+  };
+  const readPriceList = async (f: File) => {
+    try {
+      const wb = XLSX.read(await f.arrayBuffer()); const raw: any[] = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+      const pick = (r: any, ...keys: string[]) => { const k = Object.keys(r).find(x => keys.includes(x.trim().toLowerCase())); return k ? String(r[k]).trim() : ''; };
+      const norm = (x: string) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const rows = raw.map(r => ({ code: pick(r, 'code', 'item code'), modelNo: pick(r, 'model no.', 'model no', 'model', 'model number'), name: pick(r, 'description', 'item', 'item description', 'name'),
+        unitPrice: pick(r, 'unit price (aed)', 'unit price (aed).', 'unit price', 'price', 'rate') }))
+        .filter(r => r.unitPrice !== '' && (r.code || r.modelNo || r.name))
+        .map(r => ({ ...r, item: (r.code && items.find(i => norm(i.code) === norm(r.code))) || (r.modelNo && items.find(i => i.modelNo && norm(i.modelNo) === norm(r.modelNo))) || (r.name ? items.find(i => norm(i.name) === norm(r.name)) : undefined) || undefined }));
+      if (!rows.length) toast.error('No prices found — the sheet needs a "Unit price" column and a Code, Model no. or Description column');
+      else setPrices({ ref: raw.map(r => pick(r, 'price ref', 'quotation ref', 'quotation', 'ref')).find(Boolean) || '', rows });
+    } catch (e: any) { toast.error(e?.message || 'Could not read the file'); }
+    if (priceFileRef.current) priceFileRef.current.value = '';
+  };
+  const savePrices = async () => {
+    if (!prices) return;
+    setBusy(true);
+    try { const r = await post('/api/safety-stock/prices', { ref: prices.ref.trim(), rows: prices.rows.filter(x => x.item).map(({ item, ...x }) => ({ ...x, code: item!.code })) });
+      toast.success(`Prices updated for ${r.updated} item(s)${r.notFound?.length ? ` · ${r.notFound.length} not found` : ''}`); setPrices(null); await load(); }
+    catch (e: any) { toast.error(e.message); }
+    setBusy(false);
+  };
   const importExcel = async (f: File) => {
     try {
       const wb = XLSX.read(await f.arrayBuffer()); const raw: any[] = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
@@ -339,6 +374,9 @@ export default function SafetyStock() {
               {isManager && <button style={B.plain} onClick={() => setEdit({ category: 'LOCKOUT PADLOCK', unit: 'Nos', active: true })}><Plus size={14}/>Add item</button>}
               {isManager && <button style={B.plain} disabled={busy} onClick={loadStandard} data-load-standard><Wand2 size={14}/>Standard list</button>}
               {isManager && <button style={B.plain} onClick={() => fileRef.current?.click()}><Upload size={14}/>Import Excel</button>}
+              <button style={B.plain} data-price-list onClick={exportPriceList}><Download size={14}/>Price list</button>
+              {isManager && <button style={B.plain} data-update-prices onClick={() => priceFileRef.current?.click()}><Upload size={14}/>Update prices</button>}
+              <input ref={priceFileRef} type="file" accept=".xlsx,.xls,.csv" data-price-file style={{ display: 'none' }} onChange={e => e.target.files?.[0] && readPriceList(e.target.files[0])}/>
               <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={e => e.target.files?.[0] && importExcel(e.target.files[0])}/>
               <button style={B.plain} onClick={exportItems}><Download size={14}/>Excel</button>
             </div>
@@ -492,6 +530,24 @@ export default function SafetyStock() {
         </div>
       </Modal>}
 
+      {prices && (() => { const ok = prices.rows.filter(r => r.item), miss = prices.rows.filter(r => !r.item); return (
+        <Modal title="Update unit prices from the price list" sub={`${ok.length} item(s) matched${miss.length ? ` · ${miss.length} not found in the stock list` : ''}`} width={820} onClose={() => setPrices(null)}
+          footer={<><button style={B.plain} onClick={() => setPrices(null)}>Cancel</button><button style={B.green} data-save-prices disabled={busy || !ok.length} onClick={savePrices}><Check size={13}/>Save {ok.length} price(s)</button></>}>
+          <label style={{ display: 'block', marginBottom: 10 }}><span style={lbl}>Price list / quotation ref. (receipt lines with this ref. and no price get the price too)</span>
+            <input style={{ ...inp, maxWidth: 260 }} data-price-ref value={prices.ref} onChange={e => setPrices(p => p && { ...p, ref: e.target.value })} placeholder="e.g. QTAA250079"/></label>
+          <div style={{ overflowX: 'auto', border: '1px solid #E2E8F0', borderRadius: 8 }}><table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: 640 }}>
+            <thead><tr><th>Item</th><th>Model no.</th><th style={{ textAlign: 'right' }}>Now</th><th style={{ textAlign: 'right' }}>New price</th><th style={{ textAlign: 'right' }}>In stock</th><th style={{ textAlign: 'right' }}>Value</th></tr></thead>
+            <tbody>{prices.rows.map((r, n) => { const i = r.item, np = Number(String(r.unitPrice).replace(/[, ]/g, '')); return (
+              <tr key={n} data-price-row={i?.code || 'missing'} style={{ background: i ? undefined : '#FEF2F2' }}>
+                <td>{i ? <><b style={{ fontFamily: 'monospace', color: '#2563EB' }}>{i.code}</b> {i.name}</> : <span style={{ color: '#B91C1C' }}>Not found: {r.name || r.code}</span>}</td>
+                <td style={{ fontSize: 11, color: '#475569' }}>{r.modelNo || i?.modelNo || '—'}</td>
+                <td style={{ textAlign: 'right', color: '#64748B' }}>{i?.unitPrice ? i.unitPrice.toFixed(2) : '—'}</td>
+                <td style={{ textAlign: 'right', fontWeight: 800, color: i && np !== i.unitPrice ? '#15803D' : '#334155' }}>{Number.isFinite(np) ? np.toFixed(2) : r.unitPrice}</td>
+                <td style={{ textAlign: 'right' }}>{i ? `${i.stock} ${i.unit}` : '—'}</td>
+                <td style={{ textAlign: 'right' }}>{i && Number.isFinite(np) ? (Math.max(0, i.stock) * np).toLocaleString('en-US', { maximumFractionDigits: 2 }) : '—'}</td></tr>); })}</tbody>
+          </table></div>
+          <div style={{ fontSize: 11, color: '#64748B', marginTop: 8 }}>The unit price is set on each matched item. Prices are kept in the database only.</div>
+        </Modal>); })()}
       {photoOf && <PhotoView item={photoOf} canEdit={isManager} busy={busy} onClose={() => setPhotoOf(null)} onRecord={() => { const it = photoOf; setPhotoOf(null); setView(it); }} onSave={p => savePhoto(photoOf, p)}/>}
       {view && <ItemView item={view} txns={txns.filter(t => t.itemId === view.id)} slips={slips.filter(s => s.lines.some(l => l.itemId === view.id))} isManager={isManager} onClose={() => setView(null)}
         onEdit={() => { setEdit({ ...view }); setView(null); }} onIssue={() => { setSlipNew([view.id]); setView(null); }} onReceive={() => { setRcv([view.id]); setView(null); }}/>}
@@ -528,7 +584,7 @@ function ItemView({ item: i, txns, slips, isManager, onClose, onEdit, onIssue, o
       <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start', marginBottom: 14, flexWrap: 'wrap' }}><Thumb item={i} size={110}/>
       <div style={{ flex: '1 1 300px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10 }}>
         {kv('In stock', <span style={{ color: c }}>{i.stock} {i.unit} {chip(st, bg, c)}</span>)}{kv('Re-order level', i.minStock || '')}{kv('Waiting approval', i.reserved || '')}{kv('Out with people', i.withPeople || '')}
-        {kv('Unit price', i.unitPrice ? aed(i.unitPrice) : '')}{kv('Stock value', i.value ? aed(i.value) : '')}{kv('Brand', i.brand)}{kv('Model no.', i.modelNo)}{kv('HS code', i.hsCode)}{kv('Returnable', i.returnable ? 'Yes' : 'No')}
+        {kv('Unit price', i.unitPrice ? <>{aed(i.unitPrice)}{i.priceRef && <div style={{ fontSize: 10, color: '#94A3B8', fontWeight: 500 }}>from {i.priceRef}</div>}</> : '')}{kv('Stock value', i.value ? aed(i.value) : '')}{kv('Brand', i.brand)}{kv('Model no.', i.modelNo)}{kv('HS code', i.hsCode)}{kv('Returnable', i.returnable ? 'Yes' : 'No')}
         {kv('Location', i.location)}{kv('Supplier', i.supplier)}{kv('RFQ', i.rfqNo)}{kv('Remarks', i.remarks)}
       </div></div>
       <div style={{ fontSize: 12, fontWeight: 800, color: '#1E293B', margin: '4px 0 6px' }}>Stock record ({txns.length})</div>
