@@ -2,14 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import * as XLSX from 'xlsx';
-import { ShieldCheck, Package, HardHat, ClipboardCheck, History, Plus, PackagePlus, ClipboardList, FileText, Download, Upload, Wand2, Search, X, Check, Undo2, Printer, Eye, Pencil, Trash2, AlertTriangle, RotateCcw, ExternalLink } from 'lucide-react';
+import { ShieldCheck, Package, HardHat, ClipboardCheck, History, Plus, PackagePlus, ClipboardList, FileText, Download, Upload, Wand2, Search, X, Check, Undo2, Printer, Eye, Pencil, Trash2, Camera, ImageOff, AlertTriangle, RotateCcw, ExternalLink } from 'lucide-react';
 import { apiFetch } from '../utils/api';
+import { shrinkImageDataUrl } from '../utils/image';
 import { useAuth } from '../context/AuthContext';
 import { useEmployees } from '../context/EmployeeContext';
 import { printReport } from '../utils/reportSignature';
 import { SPARE_USE_AREAS } from '../config/spares';
 import { RFQ_DEFAULT_FROM, RFQ_DEFAULT_EMAIL, RFQ_DEFAULT_PHONE, RFQ_DEFAULT_DEADLINE, toRfqUnit } from '../config/rfq';
-import { SAFETY_CATEGORIES, SAFETY_UNITS, SAFETY_PURPOSES, guessSafetyCat, itemStatus, isLow, type SafetyItem, type SafetyTxn, type SafetySlip } from '../config/safety';
+import { SAFETY_CATEGORIES, SAFETY_UNITS, SAFETY_PURPOSES, guessSafetyCat, itemStatus, isLow, standardPhoto, type SafetyItem, type SafetyTxn, type SafetySlip } from '../config/safety';
 import type { PpeItem, PpeIndividual, PpeStockTxn } from '../config/ppe';
 
 // Safety → Safety Stock: electrical safety components (LOTO devices, testers, earthing kits …) and the PPE store in one place.
@@ -32,6 +33,49 @@ const B = { blue: btn('#2563EB', '#2563EB', '#fff'), green: btn('#16A34A', '#16A
 const chip = (t: string, bg: string, c: string) => <span style={{ padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 700, background: bg, color: c, whiteSpace: 'nowrap' }}>{t}</span>;
 const SLIP_ST: Record<string, [string, string]> = { 'Pending approval': ['#FEF3C7', '#B45309'], Pending: ['#FEF3C7', '#B45309'], Issued: ['#DBEAFE', '#1D4ED8'], Approved: ['#DBEAFE', '#1D4ED8'], 'Handed over': ['#DCFCE7', '#15803D'], 'Partly returned': ['#E0E7FF', '#4338CA'], Returned: ['#DCFCE7', '#15803D'], Rejected: ['#FEE2E2', '#B91C1C'], Cancelled: ['#F1F5F9', '#64748B'] };
 const KIND: Record<string, [string, string]> = { Opening: ['#F1F5F9', '#475569'], Receipt: ['#DCFCE7', '#15803D'], Issue: ['#DBEAFE', '#1D4ED8'], Return: ['#E0E7FF', '#4338CA'], Adjustment: ['#FEF3C7', '#B45309'] };
+
+// ── item photos: the item's own photo (Manager / Deputy) or the standard photo of its model no. ──
+const photoCache = new Map<string, Promise<string>>();
+function usePhoto(i: SafetyItem): string {
+  const std = standardPhoto(i.modelNo), key = `${i.id}|${i.photoAt || ''}`;
+  const [own, setOwn] = useState('');
+  useEffect(() => {
+    if (!i.hasPhoto) { setOwn(''); return; }
+    let live = true;
+    if (!photoCache.has(key)) photoCache.set(key, apiFetch(`/api/safety-stock/items/${i.id}/photo`).then((r: any) => r?.photo || '').catch(() => ''));
+    photoCache.get(key)!.then(p => { if (live) setOwn(p); });
+    return () => { live = false; };
+  }, [key, i.hasPhoto]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return (i.hasPhoto && own) || std;
+}
+function Thumb({ item, size = 40 }: { item: SafetyItem; size?: number }) {
+  const src = usePhoto(item);
+  return <span style={{ width: size, height: size, flex: `0 0 ${size}px`, borderRadius: 7, border: '1px solid #E2E8F0', background: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+    {src ? <img src={src} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'contain' }}/> : <ImageOff size={size * 0.4} color="#CBD5E1"/>}</span>;
+}
+// Click an item → its photo, to check the right device before issuing / receiving
+function PhotoView({ item: i, canEdit, busy, onClose, onRecord, onSave }: { item: SafetyItem; canEdit: boolean; busy: boolean; onClose: () => void; onRecord: () => void; onSave: (photo: string) => void }) {
+  const src = usePhoto(i), fileRef = useRef<HTMLInputElement>(null), [st, bg, c] = itemStatus(i);
+  const pick = (f?: File) => { if (!f) return; const r = new FileReader();
+    r.onload = async () => { const small = await shrinkImageDataUrl(String(r.result || ''), 640, 0.8); if (small.length > 400000) return toast.error('The picture is too large — use a smaller one'); onSave(small); };
+    r.readAsDataURL(f); };
+  return (
+    <Modal title={i.name} sub={`${i.code} · ${[i.brand, i.modelNo].filter(Boolean).join(' · ') || i.category}`} width={560} onClose={onClose}
+      footer={<>{canEdit && <><input ref={fileRef} type="file" accept="image/*" style={{ display: 'none' }} data-photo-file onChange={e => { pick(e.target.files?.[0]); e.target.value = ''; }}/>
+        <button style={{ ...B.plain, marginRight: 'auto' }} disabled={busy} onClick={() => fileRef.current?.click()}><Camera size={13}/>{src ? 'Change photo' : 'Add photo'}</button>
+        {i.hasPhoto && <button style={B.red} disabled={busy} onClick={() => confirm('Remove the photo added for this item?') && onSave('')}><Trash2 size={13}/>Remove photo</button>}</>}
+        <button style={B.plain} onClick={onRecord}><Eye size={13}/>Full record</button><button style={B.blue} onClick={onClose}>Close</button></>}>
+      <div data-photo-view style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 220, padding: 10 }}>
+        {src ? <img src={src} alt={i.name} data-photo-img style={{ maxWidth: '100%', maxHeight: '55vh', objectFit: 'contain' }}/>
+          : <div style={{ textAlign: 'center', color: '#94A3B8', fontSize: 13 }}><ImageOff size={34}/><div style={{ marginTop: 6 }}>No photo yet{canEdit ? ' — use “Add photo” (a phone opens the camera)' : ''}</div></div>}
+      </div>
+      <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginTop: 10, fontSize: 12, color: '#475569' }}>
+        <span>In stock: <b style={{ color: c }}>{i.stock} {i.unit}</b> {chip(st, bg, c)}</span>{i.location && <span>Location: <b>{i.location}</b></span>}
+        <span style={{ color: '#94A3B8' }}>{i.hasPhoto ? 'Photo added by the store' : src ? 'Photo from the supplier quotation' : ''}</span>
+      </div>
+    </Modal>
+  );
+}
 
 function Modal({ title, sub, width = 640, onClose, children, footer }: { title: string; sub?: string; width?: number; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode }) {
   return (
@@ -79,6 +123,9 @@ export default function SafetyStock() {
   // dialogs
   const [edit, setEdit] = useState<Partial<SafetyItem> & { openingStock?: number } | null>(null);
   const [view, setView] = useState<SafetyItem | null>(null);
+  const [photoOf, setPhotoOf] = useState<SafetyItem | null>(null);
+  // deleting an item: the Manager / Deputy Manager themselves (not a module access level)
+  const realManager = ['manager', 'deputy_manager'].includes(user?.baseRole || user?.role || '');
   const [rcv, setRcv] = useState<string[] | null>(null);
   const [adj, setAdj] = useState(false);
   const [slipNew, setSlipNew] = useState<string[] | null>(null);
@@ -168,7 +215,16 @@ export default function SafetyStock() {
       returnable: !!edit.returnable, location: edit.location, supplier: edit.supplier, remarks: edit.remarks, active: edit.active !== false, ...(edit.id ? {} : { openingStock: Number(edit.openingStock) || 0 }) };
     if (await run(() => edit.id ? apiFetch(`/api/safety-stock/items/${edit.id}`, { method: 'PUT', body: JSON.stringify(body) }) : post('/api/safety-stock/items', body), edit.id ? 'Item updated' : 'Item added')) setEdit(null);
   };
-  const delItem = async (i: SafetyItem) => { if (!confirm(`Delete ${i.code} — ${i.name}?`)) return; if (await run(() => apiFetch(`/api/safety-stock/items/${i.id}`, { method: 'DELETE' }), 'Item deleted')) setView(null); };
+  const delItem = async (i: SafetyItem) => {
+    const moved = !!i.lastMove;
+    const reason = prompt(`Delete ${i.code} — ${i.name}?${moved ? '\nIts stock record stays in Stock entries as history.' : ''}\n\nReason for deleting:`);
+    if (reason === null) return; if (moved && !reason.trim()) return toast.error('Give the reason for deleting');
+    if (await run(() => apiFetch(`/api/safety-stock/items/${i.id}`, { method: 'DELETE', body: JSON.stringify({ reason: reason.trim() }) }), 'Item deleted')) { setView(null); setPhotoOf(null); }
+  };
+  const savePhoto = async (i: SafetyItem, photo: string) => {
+    if (await run(() => apiFetch(`/api/safety-stock/items/${i.id}/photo`, { method: 'PUT', body: JSON.stringify({ photo }) }), photo ? 'Photo saved' : 'Photo removed'))
+      setPhotoOf(p => p && { ...p, hasPhoto: !!photo, photoAt: new Date().toISOString() });
+  };
   const loadStandard = async () => {
     if (!confirm('Load the standard electrical safety list (LOTO padlocks, tags, breaker lockouts, hasps, cable lockouts, testers, earthing kit …)? Items already in the list are skipped.')) return;
     setBusy(true);
@@ -301,7 +357,8 @@ export default function SafetyStock() {
                 <tr key={i.id} data-item={i.code} style={{ opacity: i.active === false ? 0.55 : 1 }}>
                   {isManager && <td><input type="checkbox" checked={sel.has(i.id)} onChange={e => setSel(s => { const n = new Set(s); e.target.checked ? n.add(i.id) : n.delete(i.id); return n; })}/></td>}
                   <td style={{ fontFamily: 'monospace', fontWeight: 700, color: '#2563EB', whiteSpace: 'nowrap' }}>{i.code}</td>
-                  <td style={{ minWidth: 240 }}><div style={{ fontWeight: 600, color: '#1E293B' }}>{i.name}</div><div style={{ fontSize: 11, color: '#64748B' }}>{i.category}{i.returnable ? ' · returnable' : ''}{i.location ? ` · ${i.location}` : ''}</div></td>
+                  <td style={{ minWidth: 260 }}><div role="button" tabIndex={0} data-photo-open={i.code} title="Show the photo" onClick={() => setPhotoOf(i)} onKeyDown={e => e.key === 'Enter' && setPhotoOf(i)} style={{ display: 'flex', gap: 9, alignItems: 'center', cursor: 'pointer' }}>
+                    <Thumb item={i}/><div><div style={{ fontWeight: 600, color: '#1E293B' }}>{i.name}</div><div style={{ fontSize: 11, color: '#64748B' }}>{i.category}{i.returnable ? ' · returnable' : ''}{i.location ? ` · ${i.location}` : ''}</div></div></div></td>
                   <td style={{ fontSize: 11, color: '#475569' }}>{[i.brand, i.modelNo].filter(Boolean).join(' · ') || '—'}</td>
                   <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><b style={{ fontSize: 14, color: c }}>{i.stock}</b> <span style={{ color: '#94A3B8' }}>{i.unit}</span>
                     {i.reserved > 0 && <div style={{ fontSize: 10, color: '#B45309' }}>{i.reserved} waiting</div>}{i.withPeople > 0 && <div style={{ fontSize: 10, color: '#4338CA' }}>{i.withPeople} out</div>}</td>
@@ -315,6 +372,7 @@ export default function SafetyStock() {
                     <button title="Issue" style={{ ...B.plain, padding: '4px 7px' }} disabled={i.free <= 0} onClick={() => setSlipNew([i.id])}><ClipboardList size={13}/></button>{' '}
                     {isManager && <><button title="Receive" style={{ ...B.plain, padding: '4px 7px' }} onClick={() => setRcv([i.id])}><PackagePlus size={13}/></button>{' '}
                       <button title="Edit" style={{ ...B.plain, padding: '4px 7px' }} onClick={() => setEdit({ ...i })}><Pencil size={13}/></button></>}
+                    {realManager && <>{' '}<button title="Delete item" data-del-item={i.code} style={{ ...B.red, padding: '4px 7px' }} onClick={() => delItem(i)}><Trash2 size={13}/></button></>}
                   </td>
                 </tr>); })}
                 {!shown.length && <tr><td colSpan={11} style={{ textAlign: 'center', padding: 24, color: '#64748B' }}>No item matches the filter</td></tr>}
@@ -414,7 +472,7 @@ export default function SafetyStock() {
 
       {/* ── dialogs ── */}
       {edit && <Modal title={edit.id ? `Edit ${edit.code}` : 'Add electrical safety item'} sub={edit.id ? 'Changing the category gives a new code; stock and history stay with the item.' : 'The code (GT-SAF-…) is given from the category.'} onClose={() => setEdit(null)}
-        footer={<>{edit.id && <button style={{ ...B.red, marginRight: 'auto' }} onClick={() => { const it = items.find(i => i.id === edit.id); if (it) { setEdit(null); delItem(it); } }}><Trash2 size={13}/>Delete</button>}
+        footer={<>{edit.id && realManager && <button style={{ ...B.red, marginRight: 'auto' }} onClick={() => { const it = items.find(i => i.id === edit.id); if (it) { setEdit(null); delItem(it); } }}><Trash2 size={13}/>Delete</button>}
           <button style={B.plain} onClick={() => setEdit(null)}>Close</button><button style={B.blue} disabled={busy} onClick={saveItem} data-save-item>Save</button></>}>
         <div style={grid}>
           <Field label="Item description *" span><input style={inp} value={edit.name || ''} onChange={e => setEdit({ ...edit, name: e.target.value })} data-f="name"/></Field>
@@ -434,6 +492,7 @@ export default function SafetyStock() {
         </div>
       </Modal>}
 
+      {photoOf && <PhotoView item={photoOf} canEdit={isManager} busy={busy} onClose={() => setPhotoOf(null)} onRecord={() => { const it = photoOf; setPhotoOf(null); setView(it); }} onSave={p => savePhoto(photoOf, p)}/>}
       {view && <ItemView item={view} txns={txns.filter(t => t.itemId === view.id)} slips={slips.filter(s => s.lines.some(l => l.itemId === view.id))} isManager={isManager} onClose={() => setView(null)}
         onEdit={() => { setEdit({ ...view }); setView(null); }} onIssue={() => { setSlipNew([view.id]); setView(null); }} onReceive={() => { setRcv([view.id]); setView(null); }}/>}
 
@@ -466,11 +525,12 @@ function ItemView({ item: i, txns, slips, isManager, onClose, onEdit, onIssue, o
   return (
     <Modal title={i.name} sub={`${i.code} · ${i.category}`} width={860} onClose={onClose}
       footer={<><button style={B.plain} onClick={onClose}>Close</button>{isManager && <button style={B.plain} onClick={onEdit}><Pencil size={13}/>Edit</button>}{isManager && <button style={B.green} onClick={onReceive}><PackagePlus size={13}/>Receive</button>}<button style={B.blue} disabled={i.free <= 0} onClick={onIssue}><ClipboardList size={13}/>Issue</button></>}>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10, marginBottom: 14 }}>
+      <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start', marginBottom: 14, flexWrap: 'wrap' }}><Thumb item={i} size={110}/>
+      <div style={{ flex: '1 1 300px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10 }}>
         {kv('In stock', <span style={{ color: c }}>{i.stock} {i.unit} {chip(st, bg, c)}</span>)}{kv('Re-order level', i.minStock || '')}{kv('Waiting approval', i.reserved || '')}{kv('Out with people', i.withPeople || '')}
         {kv('Unit price', i.unitPrice ? aed(i.unitPrice) : '')}{kv('Stock value', i.value ? aed(i.value) : '')}{kv('Brand', i.brand)}{kv('Model no.', i.modelNo)}{kv('HS code', i.hsCode)}{kv('Returnable', i.returnable ? 'Yes' : 'No')}
         {kv('Location', i.location)}{kv('Supplier', i.supplier)}{kv('RFQ', i.rfqNo)}{kv('Remarks', i.remarks)}
-      </div>
+      </div></div>
       <div style={{ fontSize: 12, fontWeight: 800, color: '#1E293B', margin: '4px 0 6px' }}>Stock record ({txns.length})</div>
       <div style={{ overflowX: 'auto', border: '1px solid #E2E8F0', borderRadius: 8 }}><table className="data-table" style={{ fontSize: 12, width: '100%', minWidth: 620 }}>
         <thead><tr><th>Date</th><th>Entry</th><th>Type</th><th style={{ textAlign: 'right' }}>Qty</th><th style={{ textAlign: 'right' }}>After</th><th>Ref / party</th><th>By</th></tr></thead>

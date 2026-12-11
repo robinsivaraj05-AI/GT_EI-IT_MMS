@@ -29,6 +29,7 @@ export interface SafetyItem {
   id: string; code: string; name: string; category: string; brand: string; modelNo: string; hsCode: string; unit: string; unitPrice: number; minStock: number;
   returnable: boolean; location: string; supplier: string; remarks: string; active: boolean; rfqId: string; rfqNo: string; rfqAt?: string;
   stock: number; reserved: number; free: number; value: number; issuedQty: number; withPeople: number; lastMove: string; createdAt: string;
+  hasPhoto?: boolean; photoAt?: string;
 }
 export interface SafetyTxn {
   id: string; txnNo: string; groupId: string; date: string; kind: 'Opening' | 'Receipt' | 'Issue' | 'Return' | 'Adjustment'; itemId: string; code: string; name: string; unit: string;
@@ -43,3 +44,9 @@ export interface SafetySlip {
 export const itemStatus = (i: { stock: number; minStock: number }): [string, string, string] =>
   i.stock < 0 ? ['Check (negative)', '#FEE2E2', '#B91C1C'] : i.stock === 0 ? ['Out of stock', '#FEE2E2', '#B91C1C'] : i.minStock && i.stock <= i.minStock ? ['Low — re-order', '#FEF3C7', '#B45309'] : ['OK', '#DCFCE7', '#15803D'];
 export const isLow = (i: { stock: number; minStock: number }) => i.minStock > 0 && i.stock <= i.minStock;
+
+// Standard photos (from the supplier quotation) in public/safety-photos/<model no.>.jpg — shown when the item has no own photo
+const STANDARD_PHOTO_MODELS = ['PD2-LQRDKDS76', 'S1-TAGD-01', 'CB-UB-CTBL', 'CB-UNI-HT', 'CB-KT-M', 'PLG-LRPL', 'CB-BBK-5', 'PL-CB-22E53', 'WSL-443', 'CL-ADJ4-1MRKDMK',
+  'HSP-RNH-65', 'HSP-AL-38', 'CL-FT-2MR', 'CB-PI-CTBL', 'CB-PO-CTBL', 'CB-UMPBL', 'CB-KT-L', 'CB-KT-S', 'LS-MST10-EB', 'KT-50'];
+const normModel = (m: string) => String(m || '').toUpperCase().replace(/[\u2010-\u2015]/g, '-').replace(/\s+/g, '');
+export const standardPhoto = (modelNo: string) => { const m = normModel(modelNo); return STANDARD_PHOTO_MODELS.includes(m) ? `/safety-photos/${m.toLowerCase()}.jpg` : ''; };

@@ -1,11 +1,11 @@
 import { Router, Request } from 'express';
 import mongoose from 'mongoose';
-import { SafetyItem, SafetyTxn, SafetySlip } from '../models/SafetyStock';
+import { SafetyItem, SafetyTxn, SafetySlip, SafetyFlag } from '../models/SafetyStock';
 import PurchaseRFQ from '../models/PurchaseRFQ';
 import Notification from '../models/Notification';
 import { actor } from '../services/notify';
 import { nextRfqNo } from '../services/rfqNo';
-import { SAFETY_CAT_CODES, SAFETY_CATEGORIES, STANDARD_SAFETY } from '../config/safetyCategories';
+import { SAFETY_CAT_CODES, SAFETY_CATEGORIES, STANDARD_SAFETY, RECEIPT_2026_01_01 } from '../config/safetyCategories';
 
 // /api/safety-stock — Safety → Safety Stock: electrical safety components.
 // Items (GT-SAF-… codes), the stock ledger (every receipt / issue / return / correction is a movement),
@@ -86,8 +86,37 @@ async function tellRequester(req: Request, s: any, title: string, body: string) 
   } catch (e: any) { console.error('safety notify:', e?.message); }
 }
 
+// ── stock received on 01 Jan 2026 (Belfast QTAA250079) — once per database ──
+// Items not in the list yet are added from the standard list; then one receipt for all 27 lines.
+// Skipped if this receipt is already in the ledger (entered by hand). A later delete of the entry is not undone.
+let receiptJob: Promise<void> | null = null;
+async function receipt20260101() {
+  const R = RECEIPT_2026_01_01;
+  if ((await list(SafetyFlag, { key: R.key })).some(f => f.key === R.key)) return;
+  const already = (await list(SafetyTxn, { refNo: R.refNo })).some(t => t.refNo === R.refNo && t.kind === 'Receipt');
+  if (!already) {
+    const items = await list(SafetyItem), taken = new Set(items.map(i => String(i.code))), lines: { item: any; qty: number }[] = [];
+    const norm = (x: string) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    for (let n = 0; n < R.qty.length; n++) {
+      const [category, name, brand, modelNo, hsCode, unit, minStock, returnable] = STANDARD_SAFETY[n];
+      let item = items.find(i => modelNo ? norm(i.modelNo) === norm(modelNo) : !i.modelNo && norm(i.name) === norm(name));
+      if (!item) { item = await SafetyItem.create({ category, name, brand, modelNo, hsCode, unit, minStock, returnable, code: await nextCode(category, taken), createdBy: 'System (stock received 01-Jan-2026)' }); items.push(item); }
+      lines.push({ item, qty: R.qty[n] });
+    }
+    await addTxns(lines, { date: R.date, kind: 'Receipt', refNo: R.refNo, supplier: R.supplier, party: R.supplier,
+      remarks: `Stock received on 01 Jan 2026 — ${R.supplier} quotation ${R.refNo}`, by: 'System (stock received 01-Jan-2026)' });
+    for (const l of lines) if (!l.item.supplier) await SafetyItem.findByIdAndUpdate(String(l.item._id), { $set: { supplier: R.supplier } });
+  }
+  await (SafetyFlag as any).create({ key: R.key, note: already ? 'receipt already entered by hand' : '27 lines received' });
+}
+const ensureReceipt = async () => {
+  if (!receiptJob) receiptJob = receipt20260101().catch(e => { console.error('safety receipt 2026-01-01:', e?.message); receiptJob = null; });
+  await receiptJob;
+};
+
 // ── items ──
 router.get('/items', async (_req, res) => {
+  await ensureReceipt();
   const bal = await balances(), held = await reservedMap(), txns = await list(SafetyTxn);
   const last = new Map<string, string>(), issued = new Map<string, number>();
   txns.forEach(t => { if ((t.date || '') > (last.get(t.itemId) || '')) last.set(t.itemId, t.date); if (t.kind === 'Issue') issued.set(t.itemId, (issued.get(t.itemId) || 0) - t.qty); });
@@ -96,8 +125,8 @@ router.get('/items', async (_req, res) => {
   (await list(SafetySlip)).filter(s => ['Issued', 'Partly returned'].includes(s.status))
     .forEach(s => (s.lines || []).filter((l: any) => l.returnable).forEach((l: any) => outNow.set(l.itemId, (outNow.get(l.itemId) || 0) + Math.max(0, l.qty - (l.returnedQty || 0)))));
   const items = (await list(SafetyItem)).sort((a, b) => String(a.code).localeCompare(String(b.code)));
-  res.json(items.map(i => { const id = String(i._id), stock = bal.get(id) || 0;
-    return { ...out(i), stock, reserved: held.get(id) || 0, free: stock - (held.get(id) || 0), value: r2(Math.max(0, stock) * (Number(i.unitPrice) || 0)), issuedQty: issued.get(id) || 0, withPeople: outNow.get(id) || 0, lastMove: last.get(id) || '' }; }));
+  res.json(items.map(i => { const id = String(i._id), stock = bal.get(id) || 0, { photo, ...rest } = i;   // the photo is fetched on its own
+    return { ...out(rest), hasPhoto: !!photo, stock, reserved: held.get(id) || 0, free: stock - (held.get(id) || 0), value: r2(Math.max(0, stock) * (Number(i.unitPrice) || 0)), issuedQty: issued.get(id) || 0, withPeople: outNow.get(id) || 0, lastMove: last.get(id) || '' }; }));
 });
 router.post('/items', managerOnly, async (req, res) => {
   const b = req.body || {}, o = cleanItem(b);
@@ -143,16 +172,40 @@ router.put('/items/:id', managerOnly, async (req, res) => {
   const doc = await SafetyItem.findByIdAndUpdate(req.params.id, { $set: o }, { new: true });
   res.json(out(doc));
 });
-router.delete('/items/:id', managerOnly, async (req, res) => {
+// Delete an item — the Manager / Deputy Manager (their own role). Needs a reason.
+// Not while it is on a slip waiting for approval or still out with someone (finish or cancel the slip first).
+// Its stock record (receipts, issues, returns) stays in Stock entries as history; an item never moved is removed with its opening entry.
+router.delete('/items/:id', async (req, res) => {
+  if (!realManager(req)) return res.status(403).json({ message: 'Only the Manager or Deputy Manager can delete an item' });
   const i = await one(SafetyItem, String(req.params.id));
   if (!i) return res.status(404).json({ message: 'Item not found' });
-  const id = String(i._id);
-  const moved = (await list(SafetyTxn, { itemId: id })).filter(t => t.itemId === id && t.kind !== 'Opening').length;
-  const onSlip = (await list(SafetySlip)).some(s => (s.lines || []).some((l: any) => l.itemId === id));
-  if (moved || onSlip) return res.status(400).json({ message: 'This item has stock movements or issue slips — mark it inactive instead of deleting' });
-  for (const t of await list(SafetyTxn, { itemId: id })) if (t.itemId === id) await SafetyTxn.findByIdAndDelete(String(t._id));
+  const id = String(i._id), reason = String(req.body?.reason || req.query?.reason || '').trim();
+  const open = (await list(SafetySlip)).filter(s => ['Pending approval', 'Issued', 'Partly returned'].includes(s.status) && (s.lines || []).some((l: any) => l.itemId === id && (s.status === 'Pending approval' || l.returnable && (l.qty - (l.returnedQty || 0)) > 0)));
+  if (open.length) return res.status(400).json({ message: `${i.code} is on slip ${open.map(s => s.slipNo).join(', ')} (${open[0].status.toLowerCase()}) — finish or cancel the slip first` });
+  const txns = (await list(SafetyTxn, { itemId: id })).filter(t => t.itemId === id);
+  const moved = txns.some(t => t.kind !== 'Opening');
+  if (moved && !reason) return res.status(400).json({ message: 'Give the reason for deleting this item (its stock record is kept)' });
+  if (!moved) for (const t of txns) await SafetyTxn.findByIdAndDelete(String(t._id));
+  else { const stock = txns.reduce((a, t) => a + (Number(t.qty) || 0), 0);
+    for (const t of txns) await SafetyTxn.findByIdAndUpdate(String(t._id), { $set: { remarks: [t.remarks, `item deleted ${today()} by ${nameOnly(who(req))}: ${reason}${stock ? ` (stock then ${stock} ${i.unit})` : ''}`].filter(Boolean).join(' · ') } }); }
   await SafetyItem.findByIdAndDelete(id);
-  res.json({ message: 'Deleted' });
+  res.json({ message: 'Deleted', kept: moved ? txns.length : 0 });
+});
+
+// ── item photo ──
+router.get('/items/:id/photo', async (req, res) => {
+  const i = await one(SafetyItem, String(req.params.id));
+  if (!i) return res.status(404).json({ message: 'Item not found' });
+  res.json({ photo: i.photo || '' });
+});
+// add / replace (a small JPEG data URL) or remove ('') — Manager / Deputy
+router.put('/items/:id/photo', managerOnly, async (req, res) => {
+  const photo = String(req.body?.photo ?? '');
+  if (photo && !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photo)) return res.status(400).json({ message: 'Send a JPEG, PNG or WebP picture' });
+  if (photo.length > 400000) return res.status(400).json({ message: 'The picture is too large — use a smaller one' });
+  const doc = await SafetyItem.findByIdAndUpdate(String(req.params.id), photo ? { $set: { photo, photoAt: new Date() } } : { $set: { photo: '' }, $unset: { photoAt: 1 } }, { new: true });
+  if (!doc) return res.status(404).json({ message: 'Item not found' });
+  res.json({ message: photo ? 'Photo saved' : 'Photo removed' });
 });
 
 // ── stock movements ──
