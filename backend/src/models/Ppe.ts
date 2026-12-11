@@ -15,6 +15,9 @@ const PpeItemSchema = new Schema({
   active:      { type: Boolean, default: true },
   sortOrder:   { type: Number, default: 0 },
   minStock:    { type: Number, default: 0 },           // department store: re-order level (0 = not set)
+  rfqId:       { type: String, default: '' },          // RFQ raised for re-ordering; cleared when stock is received above the minimum
+  rfqNo:       { type: String, default: '' },
+  rfqAt:       { type: Date },
   remarks:     { type: String, default: '' },
 }, { timestamps: true });
 

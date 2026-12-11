@@ -20,7 +20,7 @@ export const MODULES: ModuleDef[] = [
   { key: 'spares',     label: 'Spare Parts',                            group: 'Assets',      api: ['/spare-parts', '/spare-issues'],            pages: ['/spare-parts', '/spare-consumption', '/spare-requests'] },
   { key: 'loadcard',   label: 'E&I Load Card (HV, LV, BOM, energy)',    group: 'Engineering', api: ['/hv', '/lv'],                               pages: ['/energy', '/utility'] },
   { key: 'projects',   label: 'Projects',                               group: 'Engineering', api: ['/projects'],                                pages: ['/projects'] },
-  { key: 'safety',     label: 'Safety & PPE',                           group: 'Safety',      api: ['/ppe'],                                     pages: ['/safety', '/shutdown'] },
+  { key: 'safety',     label: 'Safety & PPE',                           group: 'Safety',      api: ['/ppe', '/safety-stock'],                    pages: ['/safety', '/shutdown'] },
   { key: 'employees',  label: 'Employee profiles, skills & training',   group: 'Employees',   api: ['/employees'],                               pages: ['/employees', '/manpower', '/training'] },
   { key: 'attendance', label: 'Attendance, overtime & org chart',       group: 'Employees',   api: ['/attendance', '/overtime', '/org-positions'], pages: ['/attendance', '/org-chart'] },
   { key: 'outsource',  label: 'Outsource (contracts, work entry, report)', group: 'Contractors', api: ['/outsource', '/contracts'],               pages: ['/contractor'] },

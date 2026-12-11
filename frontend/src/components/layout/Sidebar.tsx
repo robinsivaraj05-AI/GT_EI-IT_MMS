@@ -8,6 +8,7 @@ import {
   GraduationCap, Building, Gauge, Menu, X, Network, CalendarCheck,
   Briefcase, Truck, Fuel, ShoppingCart, Hammer, UserCheck, HardHat, KeyRound, ListTodo, Repeat,
   PenTool, ClipboardCheck,
+  ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { apiFetch } from '../../utils/api';
@@ -78,6 +79,7 @@ const navItems: NavItem[] = [
     children: [
       { label: 'Safety Module', path: '/safety',   icon: <Shield size={14} /> },
       { label: 'PPE Requests',  path: '/safety/ppe', icon: <HardHat size={14} /> },
+      { label: 'Safety Stock',  path: '/safety/stock', icon: <ShieldCheck size={14} /> },
       { label: 'Shutdown Plan', path: '/shutdown', icon: <Calendar size={14} /> },
     ],
   },

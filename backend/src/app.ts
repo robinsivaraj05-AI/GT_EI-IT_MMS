@@ -34,6 +34,7 @@ import pendingJobRoutes from './routes/pendingJobs';
 import materialRequestRoutes from './routes/materialRequests';
 import { toolRouter, loanRouter, receiptRouter, damageRouter, clearanceRouter, selfAuditRouter } from './routes/tools';
 import ppeRoutes from './routes/ppe';
+import safetyStockRoutes from './routes/safetyStock';
 import systemRoutes from './routes/system';
 import signatureRoutes from './routes/signature';
 import userRoutes from './routes/users';
@@ -110,7 +111,8 @@ app.use('/api/hv',hvRoutes);                  // Energy: 11 kV HV load card
 app.use('/api/lv',lvRoutes);                  // Energy: 415 V LV panel load cards
 app.use('/api/tasks',taskRoutes);              // Task list: routine + manual tasks (Manager / Engineer)
 app.use('/api/users',userRoutes);              // Login management (Manager / Deputy)
-app.use('/api/ppe',ppeRoutes);                // Safety: PPE master list, monthly / project PPE requests
+app.use('/api/ppe',ppeRoutes);
+app.use('/api/safety-stock',safetyStockRoutes);   // Safety: electrical safety components stock, issue slips, RFQ                // Safety: PPE master list, monthly / project PPE requests
 app.use('/api/followup-jobs',followupJobRoutes);
 app.use('/api/reminders',reminderRoutes);
 app.use('/api/spare-parts',sparePartRoutes);

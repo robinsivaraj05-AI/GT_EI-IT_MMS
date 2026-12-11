@@ -1,5 +1,5 @@
 ﻿import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { useEffect } from 'react';
+import { useEffect, lazy, Suspense } from 'react';
 import { Toaster } from 'react-hot-toast';
 import { startServerWarmup } from './utils/api';
 
@@ -25,6 +25,8 @@ import ElectricalBom from './pages/ElectricalBom';
 import Calibration from './pages/Calibration';
 import Safety from './pages/Safety';
 import PpeRequests from './pages/PpeRequests';
+// loaded on first visit (own chunk) — keeps the main bundle under the offline-cache size limit
+const SafetyStock = lazy(() => import('./pages/SafetyStock'));
 import UserLogins from './pages/UserLogins';
 import TaskList from './pages/TaskList';
 import Manpower from './pages/Manpower';
@@ -128,6 +130,7 @@ export default function App() {
             {/* Safety */}
             <Route path="/safety" element={<Safety />} />
             <Route path="/safety/ppe" element={<PpeRequests />} />
+            <Route path="/safety/stock" element={<Suspense fallback={<div className="glass-card" style={{ padding: 32, textAlign: 'center', color: '#64748B' }}>Loading…</div>}><SafetyStock /></Suspense>} />
             <Route path="/user-logins" element={<UserLogins />} />
             <Route path="/tasks/manager" element={<TaskList key="m" mode="manager" />} />
             <Route path="/tasks/engineer" element={<TaskList key="e" mode="engineer" />} />
