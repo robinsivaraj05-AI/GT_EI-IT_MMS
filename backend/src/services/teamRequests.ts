@@ -2,7 +2,8 @@ import ServiceOrder from '../models/ServiceOrder';
 import MaterialRequest from '../models/MaterialRequest';
 import ToolLoan from '../models/ToolLoan';
 import { ToolDamage, ToolSelfAudit } from '../models/ToolCustody';
-import { PpeIndividual } from '../models/Ppe';
+import { PpeIndividual, PpeItem, PpeStockTxn } from '../models/Ppe';
+import { SafetyItem, SafetyTxn, SafetySlip } from '../models/SafetyStock';
 import Budget from '../models/Budget';
 import SparePart from '../models/SparePart';
 import SpareIssue from '../models/SpareIssue';
@@ -12,7 +13,7 @@ import { SPARE_CATEGORIES } from '../config/spareCategories';
 // so the list is always current: an item disappears as soon as it is approved / rejected on its own page.
 // Each item links to the page (and record) where the work continues.
 export interface TeamRequest {
-  type: 'gatepass' | 'material' | 'tool' | 'damage' | 'selfaudit' | 'ppe' | 'budget' | 'spareissue' | 'sparecat' | 'lowstock';
+  type: 'gatepass' | 'material' | 'tool' | 'damage' | 'selfaudit' | 'ppe' | 'budget' | 'spareissue' | 'sparecat' | 'lowstock' | 'safetyslip' | 'safetylow' | 'ppelow';
   refId: string; no: string; title: string; detail: string; who: string; at: string; urgent: boolean; link: string;
 }
 const rows = async (M: any, q: { status: string }) => { try { const r: any = M.find(q); return ((typeof r?.lean === 'function' ? await r.lean() : await r) as any[]).filter(d => d?.status === q.status); } catch (e: any) { console.error('team requests:', e?.message); return []; } };
@@ -47,6 +48,24 @@ export async function teamRequests(role: string): Promise<TeamRequest[]> {
     out.push({ type: 'spareissue', refId: String(d._id), no: d.slipNo, title: `Spare issue — ${d.quantity} ${d.unit || ''} ${d.itemName}`.replace(/\s+/g, ' '),
       detail: [d.spareCode, d.area, d.equipment, d.purpose, d.jobRef && `job ${d.jobRef}`, `for ${d.issuedToName}`].filter(Boolean).join(' · '),
       who: nm(d.issuedBy), at: at(d), urgent: /breakdown/i.test(String(d.purpose || '')), link: `/spare-requests?q=${enc(d.slipNo)}` });
+  for (const d of await rows(SafetySlip, { status: 'Pending approval' }))
+    out.push({ type: 'safetyslip', refId: String(d._id), no: d.slipNo, title: `Safety issue — ${(d.lines || []).map((l: any) => `${l.qty} ${l.unit || ''} ${l.name}`.replace(/\s+/g, ' ')).join(', ')}`,
+      detail: [d.area, d.equipment, d.purpose, d.permitNo && `permit ${d.permitNo}`, `for ${d.issuedToName}`].filter(Boolean).join(' · '),
+      who: nm(d.requestedBy), at: at(d), urgent: /breakdown/i.test(String(d.purpose || '')), link: `/safety/stock?tab=slips&q=${enc(d.slipNo)}` });
+  // Safety stock and PPE store at the re-order level (one line each)
+  const all = async (M: any) => { try { const r: any = M.find({}); return ((typeof r?.lean === 'function' ? await r.lean() : await r) || []) as any[]; } catch (e: any) { console.error('team requests stock:', e?.message); return []; } };
+  const lowLine = (type: 'safetylow' | 'ppelow', items: { name: string; stock: number; min: number; unit: string; rfqNo: string; updatedAt: any }[], what: string, link: string) => {
+    const lowAll = items.filter(i => i.min > 0 && i.stock <= i.min), low = lowAll.filter(i => !i.rfqNo), onRfq = lowAll.length - low.length;
+    if (low.length) out.push({ type, refId: `${type}-min-stock`, no: `${low.length} items`, title: `${what} at minimum stock — ${low.length} item${low.length > 1 ? 's' : ''} to re-order`,
+      detail: low.slice(0, 4).map(i => `${i.name}: ${i.stock}/${i.min} ${i.unit}`.trim()).join('; ') + (low.length > 4 ? ' …' : '') + (onRfq ? ` · ${onRfq} more already on RFQ` : ''),
+      who: what, at: new Date(Math.max(...low.map(i => new Date(i.updatedAt || Date.now()).getTime()))).toISOString(), urgent: low.some(i => i.stock <= 0), link });
+  };
+  const sBal = new Map<string, number>(); (await all(SafetyTxn)).forEach(t => sBal.set(t.itemId, (sBal.get(t.itemId) || 0) + (Number(t.qty) || 0)));
+  lowLine('safetylow', (await all(SafetyItem)).filter(i => i.active !== false).map(i => ({ name: i.name, stock: sBal.get(String(i._id)) || 0, min: Number(i.minStock) || 0, unit: i.unit || '', rfqNo: i.rfqNo || '', updatedAt: i.updatedAt })),
+    'Electrical safety stock', '/safety/stock?tab=items&low=1');
+  const pBal = new Map<string, number>(); (await all(PpeStockTxn)).forEach(t => { if (t.itemId) pBal.set(t.itemId, (pBal.get(t.itemId) || 0) + (Number(t.qty) || 0)); });
+  lowLine('ppelow', (await all(PpeItem)).filter(i => i.active !== false).map(i => ({ name: i.name, stock: pBal.get(String(i._id)) || 0, min: Number(i.minStock) || 0, unit: i.unit || '', rfqNo: i.rfqNo || '', updatedAt: i.updatedAt })),
+    'PPE store', '/safety/stock?tab=ppe&low=1');
   // Spare inventory housekeeping: one line each (not one per spare)
   let spares: any[] = [];
   try { const r: any = SparePart.find({}); spares = (typeof r?.lean === 'function' ? await r.lean() : await r) || []; } catch (e: any) { console.error('team requests spares:', e?.message); }

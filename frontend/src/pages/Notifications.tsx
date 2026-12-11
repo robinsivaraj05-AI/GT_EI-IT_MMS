@@ -91,7 +91,7 @@ export default function Notifications() {
 // ────────────────────────── team requests (Manager / Deputy) ──────────────────────────
 // Everything the team has raised that waits for the Manager / Deputy, read live from each module.
 // Click a request to open it on its own page and continue there (approve / reject / hand over).
-interface TR { type: 'gatepass' | 'material' | 'tool' | 'damage' | 'selfaudit' | 'ppe' | 'budget' | 'spareissue' | 'sparecat' | 'lowstock'; refId: string; no: string; title: string; detail: string; who: string; at: string; urgent: boolean; link: string }
+interface TR { type: 'gatepass' | 'material' | 'tool' | 'damage' | 'selfaudit' | 'ppe' | 'budget' | 'spareissue' | 'sparecat' | 'lowstock' | 'safetyslip' | 'safetylow' | 'ppelow'; refId: string; no: string; title: string; detail: string; who: string; at: string; urgent: boolean; link: string }
 const RT: Record<TR['type'], { label: string; icon: React.ReactNode; c: string; page: string }> = {
   gatepass:  { label: 'Gate pass',        icon: <ShieldCheck size={14}/>,    c: '#15803D', page: 'Service & Gate Pass' },
   material:  { label: 'Material request', icon: <Package size={14}/>,        c: '#2563EB', page: 'Material Request' },
@@ -103,6 +103,9 @@ const RT: Record<TR['type'], { label: string; icon: React.ReactNode; c: string; 
   spareissue:{ label: 'Spare issue slip', icon: <Cog size={14}/>,            c: '#EA580C', page: 'Spare Consumption' },
   lowstock:  { label: 'Minimum stock',    icon: <TrendingDown size={14}/>,   c: '#B91C1C', page: 'Spare Inventory' },
   sparecat:  { label: 'Spare category',   icon: <Tags size={14}/>,           c: '#A16207', page: 'Spare Inventory' },
+  safetyslip:{ label: 'Safety issue slip', icon: <ShieldCheck size={14}/>,   c: '#B91C1C', page: 'Safety Stock' },
+  safetylow: { label: 'Safety stock low', icon: <TrendingDown size={14}/>,   c: '#B91C1C', page: 'Safety Stock' },
+  ppelow:    { label: 'PPE stock low',    icon: <HardHat size={14}/>,        c: '#C2410C', page: 'Safety Stock' },
 };
 function Requests() {
   const nav = useNavigate();

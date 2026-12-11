@@ -95,6 +95,7 @@ const ENGINEER_WRITE_PREFIXES = [
   '/tool-damage',          // Tool custody: raise damage slips (approval is manager-only in the route)
   '/tool-self-audits',     // Tool custody: self-audit of own tools (approval is manager-only in the route)
   '/ppe/individual',       // Safety PPE: raise own additional PPE request (approval / hand-over manager-only in the route)
+  '/safety-stock/slips',   // Safety stock: raise own issue slip, withdraw, return (approval / cancel manager-only in the route)
   '/tasks',                // Task list: engineer tasks (manager tasks / routines are checked in the route)
   '/hv/readings',          // HV load card: enter readings (layout is manager-only in the route)
   '/lv/readings',          // LV load card: enter readings (layout is manager-only in the route)

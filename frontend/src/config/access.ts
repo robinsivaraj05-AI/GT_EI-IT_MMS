@@ -20,6 +20,7 @@ const ENGINEER_PAGES = [
   '/tool-custody',                                                // Tool custody: holders, damage slips (approval / clearance manager-only)
   '/spare-parts', '/spare-consumption', '/spare-requests',                           // Spare inventory (add / edit / issue) + consumption
   '/energy', '/energy/hv-load', '/energy/lv-load', '/energy/bom',                                          // HV load card: enter readings, failure study; layout is Manager / Deputy only
+  '/safety/stock',                                                // Safety stock: view, raise issue slips (approval / stock changes are Manager / Deputy only)
   '/safety/ppe',                                                  // PPE: raise own PPE request; monthly / project / approval are Manager / Deputy only
   '/attendance',                                                  // Employee attendance — view only
   '/org-chart',                                                   // Org Chart + team summary — view only

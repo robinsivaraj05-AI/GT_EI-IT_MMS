@@ -3,6 +3,7 @@ import nodemailer from 'nodemailer';
 import mongoose from 'mongoose';
 import { PpeItem, PpeRequest, PpeSetting, PpeIndividual, PpeStockTxn } from '../models/Ppe';
 import User from '../models/User';
+import { createRfq } from './safetyStock';
 
 // /api/ppe — PPE master list, monthly / project PPE requests to the Safety team
 const router = Router();
@@ -304,6 +305,31 @@ async function syncRequestStatus(id: string, by: string, comment: string, action
   const act = action || (status === 'Received' ? 'Received into stock (complete)' : status === 'Closed' ? 'Closed — balance not supplied' : status === 'Partly received' ? 'Received into stock (partial)' : 'Stock receipt removed');
   return PpeRequest.findByIdAndUpdate(id, { $set: { status, receivedAt: anyGot ? last : (status === 'Received' ? r.receivedAt : '') }, $push: { history: { action: act, by, at: new Date(), comment } } }, { new: true });
 }
+// Re-order done: a PPE item on RFQ is cleared once its stock is above the re-order level again
+async function clearPpeRfq(ids: string[]) {
+  const want = [...new Set(ids.filter(Boolean))]; if (!want.length) return;
+  const bal = await balances();
+  for (const id of want) {
+    let it: any = null; try { it = await PpeItem.findById(id).lean(); } catch { /* bad id */ }
+    if (!it?.rfqNo) continue;
+    const stock = [...bal.entries()].filter(([k]) => k === `id:${id}` || k.startsWith(`id:${id}|`)).reduce((s, [, v]) => s + v, 0);
+    if (!(Number(it.minStock) > 0 && stock <= Number(it.minStock))) await PpeItem.findByIdAndUpdate(id, { $set: { rfqId: '', rfqNo: '' } });
+  }
+}
+// RFQ for PPE at the re-order level → a Draft RFQ in Purchase → RFQ (Manager / Deputy)
+router.post('/rfq', managerOnly, async (req, res) => {
+  try {
+    const ids: string[] = [...new Set<string>((Array.isArray(req.body?.ids) ? req.body.ids : []).map(String))];
+    if (!ids.length) return res.status(400).json({ message: 'Select at least one PPE item' });
+    const items: any[] = (await PpeItem.find({}).lean() as any[]).filter(i => ids.includes(String(i._id)));
+    if (items.length !== ids.length) return res.status(404).json({ message: 'Some PPE items were not found — refresh and try again' });
+    const done = items.filter(i => i.rfqNo).map(i => `${i.name} (${i.rfqNo})`);
+    if (done.length) return res.status(400).json({ message: `RFQ already raised for ${done.join(', ')}` });
+    const { rfq, rfqNo } = await createRfq(req.body, items.map(i => `PPE: ${i.name}`));
+    for (const i of items) await PpeItem.findByIdAndUpdate(String(i._id), { $set: { rfqId: String(rfq._id), rfqNo, rfqAt: new Date() } });
+    res.status(201).json({ rfq: out(rfq) });
+  } catch (err: any) { res.status(err.status || 400).json({ message: err.message }); }
+});
 router.get('/stock', async (_req, res) => {
   res.json((await PpeStockTxn.find({}).sort({ createdAt: -1 }).lean()).map(out));
 });
@@ -326,6 +352,7 @@ router.post('/stock/receive', managerOnly, async (req, res) => {
     return res.status(201).json({ txnNo: '', groupId: '', request: synced ? out(synced) : null, txns: [] });
   }
   const g = await addTxns(lines, { date, kind: 'Receipt', source: r ? `${r.type} request` : 'Direct receipt', refType: r ? 'request' : '', refId: r ? String(r._id) : '', refNo: r ? r.requestNo : String(b.refNo || '').trim(), party: String(b.party || '').trim() || 'Safety department', remarks: String(b.remarks || '').trim(), by });
+  await clearPpeRfq(lines.map((l: any) => l.itemId));
   const synced = r ? await syncRequestStatus(String(r._id), by, `${g.txnNo}: ${lines.map(l => `${l.qty} ${l.name}${l.size ? ` (${l.size})` : ''}`).join(', ')}${rejTxt ? ` · ${rejTxt}` : ''}`) : null;
   const request = synced ? out(synced) : null;
   res.status(201).json({ ...g, request, txns: (await PpeStockTxn.find({ groupId: g.groupId }).lean()).map(out) });
